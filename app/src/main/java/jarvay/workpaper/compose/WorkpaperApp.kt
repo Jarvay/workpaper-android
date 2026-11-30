@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import jarvay.workpaper.compose.settings.AboutScreen
 import jarvay.workpaper.compose.album.AlbumDetailScreen
 import jarvay.workpaper.compose.album.DirsRelationScreen
 import jarvay.workpaper.compose.components.LocalMainActivityModel
@@ -139,6 +140,12 @@ fun WorkpaperApp(mainActivityViewModel: MainActivityViewModel) {
                 entry<Route.Sponsor> {
                     HiltNavEntry(factoryOwner = activityFactoryOwner) {
                         SponsorScreen(onNavigate = onNavigate)
+                    }
+                }
+
+                entry<Route.About> {
+                    HiltNavEntry(factoryOwner = activityFactoryOwner) {
+                        AboutScreen(onNavigate = onNavigate)
                     }
                 }
 

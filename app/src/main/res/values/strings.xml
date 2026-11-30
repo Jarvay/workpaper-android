@@ -35,8 +35,6 @@
     <string name="tab_title_styles">Styles</string>
 
     <string name="drawer_menu_settings">Settings</string>
-    <string name="drawer_menu_check_update">Check update</string>
-    <string name="drawer_menu_sponsor">Sponsor</string>
     <string name="sponsor_text">Thank you for your support!</string>
 
     <string name="monday">Mon</string>
@@ -128,6 +126,8 @@
     <string name="settings_item_hide_in_recent_task">Hide in recent task</string>
     <string name="settings_item_enable_dynamic_color">Enable dynamic color</string>
     <string name="settings_item_auto_check_update">Auto check update</string>
+    <string name="settings_item_sponsor">Sponsor</string>
+    <string name="settings_item_about">About</string>
     <string name="settings_item_disabled_when_playing_audio">Do not change wallpaper when playing audio</string>
     <string name="settings_item_use_live_wallpaper">Use live wallpaper</string>
     <string name="settings_item_live_wallpaper_mode">Live wallpaper mode</string>
@@ -143,6 +143,13 @@
     <string name="settings_item_enable_log">Save log</string>
     <string name="settings_item_repo_mirror">Mirror of repo</string>
     <string name="settings_item_download_only_on_wifi">Download wallpaper only on Wi-Fi</string>
+
+    <string name="about_version">Version %s</string>
+    <string name="about_check_update">Check update</string>
+    <string name="about_checking_update">Checking...</string>
+    <string name="about_update_log">Update log</string>
+    <string name="about_loading_update_log">Loading...</string>
+    <string name="tips_load_update_log_failed">Failed to load update log</string>
 
     <string name="gesture_event_none">None</string>
     <string name="gesture_event_lock_screen">Lock screen</string>

@@ -34,4 +34,7 @@ sealed interface Route : NavKey {
 
     @Serializable
     data object Sponsor : Route
+
+    @Serializable
+    data object About : Route
 }

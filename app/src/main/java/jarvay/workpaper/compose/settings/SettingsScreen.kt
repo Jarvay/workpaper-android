@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Money
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +35,7 @@ import jarvay.workpaper.ui.theme.HOME_SCREEN_PAGER_VERTICAL_PADDING
 import jarvay.workpaper.ui.theme.SCREEN_HORIZONTAL_PADDING
 import jarvay.workpaper.viewModel.SettingsViewModel
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -160,6 +164,32 @@ fun SettingsScreen(
                     val key = REPO_MIRRORS_MAP.keys.elementAtOrNull(index)
                         ?: return@DropdownPreference
                     viewModel.update(SettingsPreferencesKeys.REPO_MIRROR, key)
+                })
+
+            ArrowPreference(
+                title = stringResource(id = R.string.settings_item_sponsor),
+                startAction = {
+                    Icon(
+                        imageVector = Icons.Default.Money,
+                        contentDescription = null,
+                        modifier = Modifier.padding(end = 16.dp)
+                    )
+                },
+                onClick = {
+                    onNavigate(Route.Sponsor)
+                })
+
+            ArrowPreference(
+                title = stringResource(id = R.string.settings_item_about),
+                startAction = {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        modifier = Modifier.padding(end = 16.dp)
+                    )
+                },
+                onClick = {
+                    onNavigate(Route.About)
                 })
         }
     }
