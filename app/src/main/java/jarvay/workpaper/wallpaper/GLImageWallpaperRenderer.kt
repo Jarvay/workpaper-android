@@ -36,8 +36,10 @@ class GLImageWallpaperRenderer : GLSurfaceView.Renderer, GLWallpaperRenderer() {
 
     private var textureWidthRatio = 1.0f
     private var currentOffset = 0f
-    private var screenWidth = 0
-    private var screenHeight = 0
+    private var screenWidth = 1
+    private var screenHeight = 1
+    private var rippleProgress = 0f
+    private var rippleStrength = 1f
 
     override fun onSurfaceCreated(p0: GL10?, p1: EGLConfig?) {
         GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
@@ -78,6 +80,20 @@ class GLImageWallpaperRenderer : GLSurfaceView.Renderer, GLWallpaperRenderer() {
         }
 
         GLES20.glUseProgram(program)
+
+        GLES20.glUniform2f(
+            GLES20.glGetUniformLocation(program, "u_resolution"),
+            screenWidth.toFloat(),
+            screenHeight.toFloat()
+        )
+        GLES20.glUniform1f(
+            GLES20.glGetUniformLocation(program, "u_rippleProgress"),
+            rippleProgress
+        )
+        GLES20.glUniform1f(
+            GLES20.glGetUniformLocation(program, "u_rippleStrength"),
+            rippleStrength
+        )
 
         vertexBuffer.position(0)
         GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 20, vertexBuffer)
@@ -190,6 +206,14 @@ class GLImageWallpaperRenderer : GLSurfaceView.Renderer, GLWallpaperRenderer() {
         transitionAlpha = alpha.coerceIn(0f, 1f)
     }
 
+    fun setRippleProgress(progress: Float) {
+        rippleProgress = progress.coerceIn(0f, 1f)
+    }
+
+    fun setRippleStrength(strength: Float) {
+        rippleStrength = strength.coerceIn(0f, 2f)
+    }
+
     fun onDestroy() {
         for (i in 0 until 2) {
             pendingBitmaps[i]?.recycle()
@@ -225,10 +249,31 @@ class GLImageWallpaperRenderer : GLSurfaceView.Renderer, GLWallpaperRenderer() {
                     "uniform sampler2D texture1;" +
                     "uniform sampler2D texture2;" +
                     "uniform float alpha;" +
+                    "uniform vec2 u_resolution;" +
+                    "uniform float u_rippleProgress;" +
+                    "uniform float u_rippleStrength;" +
                     "varying vec2 outTexCoord;" +
+                    "vec2 rippleUv(vec2 uv) {" +
+                    "  if (u_rippleProgress <= 0.0 || u_rippleProgress >= 1.0) return uv;" +
+                    "  float minSide = min(u_resolution.x, u_resolution.y);" +
+                    "  vec2 center = u_resolution * 0.5;" +
+                    "  vec2 p = (gl_FragCoord.xy - center) / minSide;" +
+                    "  float dist = length(p);" +
+                    "  vec2 halfSize = u_resolution / (2.0 * minSide);" +
+                    "  float radius = u_rippleProgress * length(halfSize) * 1.15;" +
+                    "  float ringPos = (dist - radius) / 0.08;" +
+                    "  float ring = exp(-ringPos * ringPos);" +
+                    "  float wave = cos((dist - radius) * 28.0) * ring;" +
+                    "  float amplitude = 0.018 * u_rippleStrength * (1.0 - u_rippleProgress);" +
+                    "  vec2 dir = p / max(dist, 0.0001);" +
+                    "  vec2 unitToUv = vec2(minSide / u_resolution.x, minSide / u_resolution.y);" +
+                    "  vec2 offset = dir * wave * amplitude * unitToUv;" +
+                    "  return clamp(uv + offset, 0.0, 1.0);" +
+                    "}" +
                     "void main() {" +
-                    "  vec4 color1 = texture2D(texture1, outTexCoord);" +
-                    "  vec4 color2 = texture2D(texture2, outTexCoord);" +
+                    "  vec2 uv = rippleUv(outTexCoord);" +
+                    "  vec4 color1 = texture2D(texture1, uv);" +
+                    "  vec4 color2 = texture2D(texture2, uv);" +
                     "  gl_FragColor = mix(color1, color2, alpha);" +
                     "}"
     }

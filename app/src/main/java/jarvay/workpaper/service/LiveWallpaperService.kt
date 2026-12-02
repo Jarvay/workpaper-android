@@ -85,6 +85,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
         private var doubleTapEvent: GestureEvent = GestureEvent.NONE
         private var isScreenOn = true
         private var settings: SettingsPreferences = DEFAULT_SETTINGS
+        private var lastVisible: Boolean? = null
 
         private var currentBitmap: Bitmap? = null
         private var nextBitmap: Bitmap? = null
@@ -95,6 +96,10 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             MainScope().launch {
                 workpaper.settingsPreferencesRepository.settingsPreferencesFlow.collect {
                     settings = it
+                    renderer?.setRippleStrength(it.visibilityRippleStrength / 100f)
+                    if (!it.visibilityRipple) {
+                        renderer?.cancelVisibilityRipple()
+                    }
                 }
             }
         }
@@ -244,6 +249,9 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
 
+            val becameVisible = visible && lastVisible == false
+            lastVisible = visible
+
             if (renderer == null) return
 
             when (renderer!!.wallpaperType) {
@@ -254,6 +262,15 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                 WallpaperType.VIDEO -> {
                     onVideoVisibleChanged(visible)
                 }
+            }
+
+            if (becameVisible && settings.visibilityRipple && settings.visibilityRippleStrength > 0) {
+                lifecycleScope.launch {
+                    delay(150.milliseconds)
+                    renderer!!.startVisibilityRipple(settings.visibilityRippleStrength / 100f)
+                }
+            } else if (!visible) {
+                renderer!!.cancelVisibilityRipple()
             }
         }
 

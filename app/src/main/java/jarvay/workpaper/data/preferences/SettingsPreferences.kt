@@ -1,6 +1,7 @@
 package jarvay.workpaper.data.preferences
 
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import jarvay.workpaper.others.GestureEvent
@@ -23,6 +24,8 @@ data class SettingsPreferences(
     var enableLog: Boolean,
     var wallpaperScrollable: Boolean,
     var imageTransition: Boolean,
+    var visibilityRipple: Boolean,
+    var visibilityRippleStrength: Int,
     var repoMirror: String,
     var downloadOnlyOnWifi: Boolean,
 ) {
@@ -48,6 +51,8 @@ data class SettingsPreferences(
         result = 31 * result + enableLog.hashCode()
         result = 31 * result + wallpaperScrollable.hashCode()
         result = 31 * result + imageTransition.hashCode()
+        result = 31 * result + visibilityRipple.hashCode()
+        result = 31 * result + visibilityRippleStrength.hashCode()
         result = 31 * result + repoMirror.hashCode()
         result = 31 * result + downloadOnlyOnWifi.hashCode()
         return result
@@ -71,6 +76,8 @@ data object SettingsPreferencesKeys {
     val ENABLE_LOG = booleanPreferencesKey("enableLog")
     val WALLPAPER_SCROLLABLE = booleanPreferencesKey("wallpaperScrollable")
     val IMAGE_TRANSITION = booleanPreferencesKey("imageTransition")
+    val VISIBILITY_RIPPLE = booleanPreferencesKey("visibilityRipple")
+    val VISIBILITY_RIPPLE_STRENGTH = intPreferencesKey("visibilityRippleStrength")
     val REPO_MIRROR = stringPreferencesKey("repoMirror")
     val DOWNLOAD_ONLY_ON_WIFI = booleanPreferencesKey("downloadOnlyOnWifi")
 }
@@ -93,6 +100,8 @@ val DEFAULT_SETTINGS =
         enableLog = false,
         wallpaperScrollable = false,
         imageTransition = false,
+        visibilityRipple = false,
+        visibilityRippleStrength = 100,
         repoMirror = RepoHost.GH_FAST.value,
         downloadOnlyOnWifi = false,
     )

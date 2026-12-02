@@ -40,8 +40,10 @@ class GLVideoWallpaperRenderer : GLWallpaperRenderer(), GLSurfaceView.Renderer {
     private var positionLocation = 0
     private var texCoordLocation = 0
     private var surfaceTexture: SurfaceTexture? = null
-    private var screenWidth = 0
-    private var screenHeight = 0
+    private var screenWidth = 1
+    private var screenHeight = 1
+    private var rippleProgress = 0f
+    private var rippleStrength = 1f
     private var videoWidth = 0
     private var videoHeight = 0
     private var videoRotation = 0
@@ -155,6 +157,8 @@ class GLVideoWallpaperRenderer : GLWallpaperRenderer(), GLSurfaceView.Renderer {
     override fun onSurfaceChanged(
         gl10: GL10, width: Int, height: Int
     ) {
+        screenWidth = width
+        screenHeight = height
         GLES20.glViewport(0, 0, width, height)
     }
 
@@ -177,6 +181,19 @@ class GLVideoWallpaperRenderer : GLWallpaperRenderer(), GLSurfaceView.Renderer {
         }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glUseProgram(program)
+        GLES20.glUniform2f(
+            GLES20.glGetUniformLocation(program, "u_resolution"),
+            screenWidth.toFloat(),
+            screenHeight.toFloat()
+        )
+        GLES20.glUniform1f(
+            GLES20.glGetUniformLocation(program, "u_rippleProgress"),
+            rippleProgress
+        )
+        GLES20.glUniform1f(
+            GLES20.glGetUniformLocation(program, "u_rippleStrength"),
+            rippleStrength
+        )
         GLES20.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
         // No vertex array in OpenGL ES 2.
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[0])
@@ -203,6 +220,14 @@ class GLVideoWallpaperRenderer : GLWallpaperRenderer(), GLSurfaceView.Renderer {
         // Because maybe a new video is loaded.
         createSurfaceTexture()
         player.setSurface(Surface(surfaceTexture))
+    }
+
+    fun setRippleProgress(progress: Float) {
+        rippleProgress = progress.coerceIn(0f, 1f)
+    }
+
+    fun setRippleStrength(strength: Float) {
+        rippleStrength = strength.coerceIn(0f, 2f)
     }
 
     fun setScreenSize(width: Int, height: Int) {
@@ -361,9 +386,29 @@ class GLVideoWallpaperRenderer : GLWallpaperRenderer(), GLSurfaceView.Renderer {
                     "#extension GL_OES_EGL_image_external : require\n" +
                     "precision mediump float;" +
                     "uniform samplerExternalOES frame;" +
+                    "uniform vec2 u_resolution;" +
+                    "uniform float u_rippleProgress;" +
+                    "uniform float u_rippleStrength;" +
                     "varying vec2 tex_coord;" +
+                    "vec2 rippleUv(vec2 uv) {" +
+                    "  if (u_rippleProgress <= 0.0 || u_rippleProgress >= 1.0) return uv;" +
+                    "  float minSide = min(u_resolution.x, u_resolution.y);" +
+                    "  vec2 center = u_resolution * 0.5;" +
+                    "  vec2 p = (gl_FragCoord.xy - center) / minSide;" +
+                    "  float dist = length(p);" +
+                    "  vec2 halfSize = u_resolution / (2.0 * minSide);" +
+                    "  float radius = u_rippleProgress * length(halfSize) * 1.15;" +
+                    "  float ringPos = (dist - radius) / 0.08;" +
+                    "  float ring = exp(-ringPos * ringPos);" +
+                    "  float wave = cos((dist - radius) * 28.0) * ring;" +
+                    "  float amplitude = 0.018 * u_rippleStrength * (1.0 - u_rippleProgress);" +
+                    "  vec2 dir = p / max(dist, 0.0001);" +
+                    "  vec2 unitToUv = vec2(minSide / u_resolution.x, minSide / u_resolution.y);" +
+                    "  vec2 offset = dir * wave * amplitude * unitToUv;" +
+                    "  return clamp(uv + offset, 0.0, 1.0);" +
+                    "}" +
                     "void main() {" +
-                    "  gl_FragColor = texture2D(frame, tex_coord);" +
+                    "  gl_FragColor = texture2D(frame, rippleUv(tex_coord));" +
                     "}"
 
     }

@@ -46,6 +46,10 @@ class SettingsPreferencesRepository @Inject constructor(
                     ?: DEFAULT_SETTINGS.wallpaperScrollable,
                 imageTransition = preferences[SettingsPreferencesKeys.IMAGE_TRANSITION]
                     ?: DEFAULT_SETTINGS.imageTransition,
+                visibilityRipple = preferences[SettingsPreferencesKeys.VISIBILITY_RIPPLE]
+                    ?: DEFAULT_SETTINGS.visibilityRipple,
+                visibilityRippleStrength = preferences[SettingsPreferencesKeys.VISIBILITY_RIPPLE_STRENGTH]
+                    ?: DEFAULT_SETTINGS.visibilityRippleStrength,
                 repoMirror = preferences[SettingsPreferencesKeys.REPO_MIRROR]
                     ?: DEFAULT_SETTINGS.repoMirror,
                 downloadOnlyOnWifi = preferences[SettingsPreferencesKeys.DOWNLOAD_ONLY_ON_WIFI]
