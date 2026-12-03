@@ -56,4 +56,3 @@ Translated by google translation.
 ## If you have the means, please donate.
 
 <img src="https://cdn.jsdelivr.net/gh/Jarvay/workpaper-android-release@main/wechat.png" alt="" style="width: 128px;" />
-

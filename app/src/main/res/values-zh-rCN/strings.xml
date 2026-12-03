@@ -139,6 +139,11 @@
     <string name="settings_item_video_wallpaper_reset_on_screen_off">熄屏后重置视频进度</string>
     <string name="settings_item_allow_wallpaper_scrolling">允许壁纸滚动</string>
     <string name="settings_item_live_wallpaper_transition">图片过渡动画</string>
+    <string name="settings_item_parallax_wallpaper">视差壁纸（陀螺仪）</string>
+    <string name="settings_parallax_tips">将为下一张壁纸生成深度图</string>
+    <string name="settings_parallax_downloading">正在下载深度模型... %1$d%%</string>
+    <string name="settings_parallax_download_success">深度模型已就绪</string>
+    <string name="settings_parallax_download_failed">深度模型下载失败，请重试</string>
     <string name="settings_item_blur_radius">壁纸模糊半径</string>
     <string name="settings_item_enable_log">保存日志</string>
     <string name="settings_item_repo_mirror">仓库镜像</string>

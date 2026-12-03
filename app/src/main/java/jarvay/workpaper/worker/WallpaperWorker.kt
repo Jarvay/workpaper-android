@@ -78,6 +78,7 @@ class WallpaperWorker @AssistedInject constructor(
                 }
             } else {
                 workpaper.imageUri.value = wallpaper.contentUri
+                workpaper.prepareDepthMap(wallpaper.contentUri)
             }
         }
 
@@ -146,6 +147,9 @@ class WallpaperWorker @AssistedInject constructor(
             withContext(Dispatchers.IO) {
                 generateNextWallpaper()?.let {
                     setNextWallpaper(it)
+                    if (it.wallpaper.type == WallpaperType.IMAGE) {
+                        prepareDepthMap(it.wallpaper.contentUri)
+                    }
                 }
             }
         }

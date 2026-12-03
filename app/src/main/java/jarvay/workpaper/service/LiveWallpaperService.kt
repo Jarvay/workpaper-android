@@ -4,6 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory.Options
 import android.media.MediaMetadataRetriever
@@ -38,6 +42,7 @@ import jarvay.workpaper.others.centerCrop
 import jarvay.workpaper.others.scaleFixedRatio
 import jarvay.workpaper.others.wechatIntent
 import jarvay.workpaper.receiver.WallpaperReceiver
+import jarvay.workpaper.wallpaper.DepthMapManager
 import jarvay.workpaper.wallpaper.WallpaperRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -53,6 +58,9 @@ import kotlin.time.Duration.Companion.milliseconds
 class LiveWallpaperService : WallpaperService(), LifecycleOwner {
     @Inject
     lateinit var workpaper: Workpaper
+
+    @Inject
+    lateinit var depthMapManager: DepthMapManager
     private var prevImageUri: String? = null
     private var surfaceSize = Size(0, 0)
     override val lifecycle: Lifecycle
@@ -89,12 +97,70 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
         private var currentBitmap: Bitmap? = null
         private var nextBitmap: Bitmap? = null
 
+        private var sensorManager: SensorManager? = null
+        private var rotationSensor: Sensor? = null
+        private var baseRoll = 0f
+        private var basePitch = 0f
+        private var baseSet = false
+        private var lastTiltX = 0f
+        private var lastTiltY = 0f
+        private var sensorRegistered = false
+        private var sensorLogCounter = 0
+        private val rotationMatrix = FloatArray(9)
+        private val orientation = FloatArray(3)
+        private val sensorEventListener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                if (event == null || event.sensor != rotationSensor) return
+                if (!settings.parallaxEnabled || !settings.useLiveWallpaper) return
+
+                // Rotation vector (quaternion) -> rotation matrix -> Euler angles, gyro-fused for stable 3-axis attitude
+                SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                SensorManager.getOrientation(rotationMatrix, orientation)
+                val roll = orientation[2]   // left/right tilt
+                val pitch = orientation[1]  // forward/backward tilt
+
+                // Use the attitude at registration time as the baseline and take relative deltas
+                if (!baseSet) {
+                    baseRoll = roll
+                    basePitch = pitch
+                    baseSet = true
+                }
+                var deltaRoll = roll - baseRoll
+                var deltaPitch = pitch - basePitch
+                // Handle ±π wrap-around
+                if (deltaRoll > Math.PI) deltaRoll -= (2 * Math.PI).toFloat()
+                if (deltaRoll < -Math.PI) deltaRoll += (2 * Math.PI).toFloat()
+                if (deltaPitch > Math.PI) deltaPitch -= (2 * Math.PI).toFloat()
+                if (deltaPitch < -Math.PI) deltaPitch += (2 * Math.PI).toFloat()
+
+                val alpha = 0.15f
+                lastTiltX = lastTiltX * (1 - alpha) + deltaRoll * alpha
+                lastTiltY = lastTiltY * (1 - alpha) + deltaPitch * alpha
+
+                val maxTiltRad = 0.40f // about 23°, a normal tilt is enough to reach full parallax
+                val x = (lastTiltX / maxTiltRad).coerceIn(-1f, 1f)
+                val y = (-lastTiltY / maxTiltRad).coerceIn(-1f, 1f)
+                renderer?.imageRenderer?.setParallaxOffset(x, y)
+                surfaceView?.requestRender()
+                if (sensorLogCounter++ % 40 == 0) {
+                    LogUtils.d(LOG_TAG, "parallax offset: roll=$roll pitch=$pitch -> x=$x y=$y")
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+
         init {
             setTouchEventsEnabled(true)
+
+            sensorManager = this@LiveWallpaperService.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
             MainScope().launch {
                 workpaper.settingsPreferencesRepository.settingsPreferencesFlow.collect {
                     settings = it
+                    renderer?.imageRenderer?.setParallaxEnabled(it.parallaxEnabled)
+                    updateSensorRegistration(isVisible)
                 }
             }
         }
@@ -206,6 +272,20 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                 }
             }
             MainScope().launch {
+                workpaper.depthMapReady.collect { uri ->
+                    if (uri == null) return@collect
+                    val currentUri = workpaper.imageUri.value
+                    if (currentUri != uri) return@collect
+                    withContext(Dispatchers.IO) {
+                        loadDepthBitmap(uri.toUri())?.let {
+                            renderer?.imageRenderer?.setDepthBitmap(it)
+                            renderer?.imageRenderer?.setParallaxEnabled(settings.parallaxEnabled)
+                            surfaceView?.requestRender()
+                        }
+                    }
+                }
+            }
+            MainScope().launch {
                 workpaper.videoUri.distinctUntilChanged { old, new -> old == new }.collect {
                     if (it == null) return@collect
                     LogUtils.i(LOG_TAG, "On video uri", it)
@@ -219,6 +299,10 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
 
         override fun onDestroy() {
             super.onDestroy()
+            if (sensorRegistered) {
+                sensorManager?.unregisterListener(sensorEventListener)
+                sensorRegistered = false
+            }
             currentBitmap?.recycle()
             nextBitmap?.recycle()
             currentBitmap = null
@@ -249,11 +333,33 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             when (renderer!!.wallpaperType) {
                 WallpaperType.IMAGE -> {
                     onImageVisibleChanged()
+                    updateSensorRegistration(visible)
                 }
 
                 WallpaperType.VIDEO -> {
                     onVideoVisibleChanged(visible)
+                    updateSensorRegistration(false)
                 }
+            }
+        }
+
+        private fun updateSensorRegistration(visible: Boolean) {
+            val shouldRegister = visible && settings.parallaxEnabled &&
+                    settings.useLiveWallpaper && rotationSensor != null
+            if (shouldRegister && !sensorRegistered) {
+                baseSet = false
+                lastTiltX = 0f
+                lastTiltY = 0f
+                sensorManager?.registerListener(
+                    sensorEventListener,
+                    rotationSensor,
+                    SensorManager.SENSOR_DELAY_GAME
+                )
+                sensorRegistered = true
+            } else if (!shouldRegister && sensorRegistered) {
+                sensorManager?.unregisterListener(sensorEventListener)
+                sensorRegistered = false
+                renderer?.imageRenderer?.setParallaxOffset(0f, 0f)
             }
         }
 
@@ -316,6 +422,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                 currentBitmap?.recycle()
                 currentBitmap = newBitmap
                 renderer?.imageRenderer?.setBitmap(newBitmap)
+                loadDepthBitmap(uri)?.let { renderer?.imageRenderer?.setDepthBitmap(it) }
                 surfaceView?.requestRender()
                 prevImageUri = uri.toString()
                 return
@@ -323,11 +430,18 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
 
             val prevBitmap = currentBitmap ?: newBitmap
             nextBitmap = newBitmap
+
+            // prev slot uses the previous image's depth map, next slot uses the new image's depth map
+            val prevUri = prevImageUri?.toUri()
+            loadDepthBitmap(prevUri)?.let { renderer?.imageRenderer?.setDepthBitmap(it) }
+            loadDepthBitmap(uri)?.let { renderer?.imageRenderer?.setDepthBitmap(it, isNext = true) }
+
             prevImageUri = uri.toString()
 
             renderer?.imageRenderer?.setBitmap(prevBitmap)
             renderer?.imageRenderer?.setBitmap(nextBitmap!!, isNext = true)
 
+            renderer?.imageRenderer?.setParallaxEnabled(settings.parallaxEnabled)
             renderer?.imageRenderer?.startTransition()
             surfaceView?.requestRender()
 
@@ -343,6 +457,43 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                 currentBitmap?.recycle()
                 currentBitmap = nextBitmap
                 nextBitmap = null
+            }
+        }
+
+        /** Loads the depth map and applies the same crop as the image so the UVs align */
+        private fun loadDepthBitmap(uri: Uri?): Bitmap? {
+            if (uri == null) return null
+            if (!settings.parallaxEnabled) {
+                LogUtils.d(LOG_TAG, "loadDepthBitmap: parallax disabled")
+                return null
+            }
+            val depthFile = depthMapManager.getCached(uri.toString())
+            if (depthFile == null) {
+                LogUtils.w(LOG_TAG, "loadDepthBitmap: no cache for $uri (depth not generated?)")
+                return null
+            }
+            val origin = android.graphics.BitmapFactory.decodeFile(depthFile.absolutePath) ?: return null
+            LogUtils.i(LOG_TAG, "loadDepthBitmap: loaded ${origin.width}x${origin.height} from ${depthFile.name}")
+
+            return if (surfaceSize.width > 0 && surfaceSize.height > 0) {
+                origin.scaleFixedRatio(
+                    targetWidth = surfaceSize.width,
+                    targetHeight = surfaceSize.height,
+                    useMin = false
+                ).let {
+                    if (!settings.wallpaperScrollable) {
+                        it.centerCrop(
+                            targetWidth = surfaceSize.width,
+                            targetHeight = surfaceSize.height
+                        )
+                    } else {
+                        it
+                    }
+                }.also {
+                    if (it !== origin) origin.recycle()
+                }
+            } else {
+                origin
             }
         }
 

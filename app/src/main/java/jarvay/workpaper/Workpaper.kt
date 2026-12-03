@@ -31,6 +31,7 @@ import jarvay.workpaper.receiver.UpdateActionWidgetReceiver
 import jarvay.workpaper.receiver.WallpaperReceiver
 import jarvay.workpaper.service.LiveWallpaperService
 import jarvay.workpaper.service.WorkpaperService
+import jarvay.workpaper.wallpaper.DepthMapManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.MainScope
@@ -72,6 +73,9 @@ class Workpaper @Inject constructor(
     @Inject
     lateinit var styleRepository: StyleRepository
 
+    @Inject
+    lateinit var depthMapManager: DepthMapManager
+
     private val scope = MainScope()
 
     val currentRuleId = MutableStateFlow<Long>(-1)
@@ -98,6 +102,12 @@ class Workpaper @Inject constructor(
 
     val imageUri = MutableStateFlow<String?>(null)
     val videoUri = MutableStateFlow<String?>(null)
+    val depthMapReady = MutableStateFlow<String?>(null)
+
+    /** Notifies the live wallpaper service to reload the depth map for the given uri */
+    fun notifyDepthMapReady(contentUri: String) {
+        depthMapReady.value = contentUri
+    }
 
     val loadingAlbumIdSet = MutableStateFlow<MutableSet<Long>>(mutableSetOf())
 
@@ -309,6 +319,25 @@ class Workpaper @Inject constructor(
         if (ruleToApply.rule.wallpaperSource != WallpaperSource.WEB_API) return false
 
         return !isWifiConnected()
+    }
+
+    /**
+     * Pre-generates the depth map for the given wallpaper (used by parallax wallpapers).
+     * Runs only when parallax is enabled, live wallpaper mode is on, the type is image, and the model is available.
+     */
+    suspend fun prepareDepthMap(contentUri: String) = withContext(Dispatchers.IO) {
+        val settings = settingsPreferencesRepository.settingsPreferencesFlow.first()
+        if (!depthMapManager.shouldGenerate(
+                isParallaxEnabled = settings.parallaxEnabled,
+                isLive = settings.useLiveWallpaper,
+                isImage = true
+            )
+        ) return@withContext
+        // Notify the live wallpaper service to reload the depth texture after generation; notify even when cached (the service may have just been recreated)
+        if (depthMapManager.getCached(contentUri) == null) {
+            depthMapManager.generate(contentUri)
+        }
+        notifyDepthMapReady(contentUri)
     }
 
     suspend fun handleBitmapStyle(bitmap: Bitmap): Bitmap {
