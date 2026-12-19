@@ -193,7 +193,17 @@ class Workpaper @Inject constructor(
     }
 
     suspend fun getNextWallpaper(): NextWallpaper? {
-        return if (nextWallpaper.value == null) generateNextWallpaper() else nextWallpaper.value
+        val cached = nextWallpaper.value
+        if (cached != null) return cached
+
+        // When the cache is empty (e.g. a race on currentRuleWithRelation makes
+        // RuleReceiver's pre-cache fail), the generated result must be written back.
+        // Otherwise WallpaperWorker calls generateNextWallpaper() again after applying,
+        // still computing from index=-1 and getting the same wallpaper, so the second
+        // wallpaper ends up equal to the first.
+        val generated = generateNextWallpaper() ?: return null
+        setNextWallpaper(generated)
+        return generated
     }
 
     fun setNextWallpaper(next: NextWallpaper) {
