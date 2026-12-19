@@ -46,6 +46,10 @@ class SettingsPreferencesRepository @Inject constructor(
                     ?: DEFAULT_SETTINGS.wallpaperScrollable,
                 imageTransition = preferences[SettingsPreferencesKeys.IMAGE_TRANSITION]
                     ?: DEFAULT_SETTINGS.imageTransition,
+                parallaxEnabled = preferences[SettingsPreferencesKeys.PARALLAX_ENABLED]
+                    ?: DEFAULT_SETTINGS.parallaxEnabled,
+                parallaxSensitivity = preferences[SettingsPreferencesKeys.PARALLAX_SENSITIVITY]
+                    ?: DEFAULT_SETTINGS.parallaxSensitivity,
                 repoMirror = preferences[SettingsPreferencesKeys.REPO_MIRROR]
                     ?: DEFAULT_SETTINGS.repoMirror,
                 downloadOnlyOnWifi = preferences[SettingsPreferencesKeys.DOWNLOAD_ONLY_ON_WIFI]

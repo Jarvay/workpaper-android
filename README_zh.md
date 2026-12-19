@@ -59,5 +59,3 @@
 ## 有条件的朋友可以打赏一下
 
 <img src="https://cdn.jsdelivr.net/gh/Jarvay/workpaper-android-release@main/wechat.png" alt="" style="width: 128px;" />
-
-

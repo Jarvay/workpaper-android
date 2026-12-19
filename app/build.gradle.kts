@@ -132,6 +132,7 @@ dependencies {
     implementation(libs.coil.network)
     implementation(libs.gson)
     implementation(libs.datastore.preferences)
+    implementation(libs.tensorflow.lite)
 
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)

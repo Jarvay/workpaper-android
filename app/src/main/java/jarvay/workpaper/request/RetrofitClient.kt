@@ -98,4 +98,19 @@ class RetrofitClient(context: Context) {
         .build()
 
     val updateService: UpdateService = retrofit.create(UpdateService::class.java)
+
+    /** 独立客户端：不走镜像替换拦截器，长超时用于下载大文件 */
+    private val downloadOkHttpClient = OkHttpClient.Builder()
+        .callTimeout(5, TimeUnit.MINUTES)
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(3, TimeUnit.MINUTES)
+        .build()
+
+    private val downloadRetrofit = Retrofit.Builder()
+        .baseUrl(BASE_URL)
+        .client(downloadOkHttpClient)
+        .build()
+
+    val modelDownloadService: ModelDownloadService =
+        downloadRetrofit.create(ModelDownloadService::class.java)
 }

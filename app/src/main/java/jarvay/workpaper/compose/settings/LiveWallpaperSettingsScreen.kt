@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jarvay.workpaper.R
@@ -27,12 +30,15 @@ import jarvay.workpaper.compose.components.SimpleDialog
 import jarvay.workpaper.data.preferences.SettingsPreferencesKeys
 import jarvay.workpaper.others.GestureEvent
 import jarvay.workpaper.ui.theme.SCREEN_HORIZONTAL_PADDING
+import jarvay.workpaper.viewModel.ParallaxSetupState
 import jarvay.workpaper.viewModel.SettingsViewModel
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
@@ -45,6 +51,25 @@ fun LiveWallpaperSettingsScreen(
     val simpleSnackbar = LocalSimpleSnackbar.current
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val parallaxState by viewModel.parallaxSetupState.collectAsStateWithLifecycle()
+
+    val isDownloading = parallaxState is ParallaxSetupState.Downloading
+    val downloadPercent = (parallaxState as? ParallaxSetupState.Downloading)?.percent
+
+    LaunchedEffect(parallaxState) {
+        when (val state = parallaxState) {
+            is ParallaxSetupState.Downloading -> {}
+            is ParallaxSetupState.Success -> {
+                simpleSnackbar.show(R.string.settings_parallax_download_success)
+                viewModel.consumeParallaxState()
+            }
+            is ParallaxSetupState.Failed -> {
+                simpleSnackbar.show(R.string.settings_parallax_download_failed)
+                viewModel.consumeParallaxState()
+            }
+            ParallaxSetupState.Idle -> {}
+        }
+    }
 
     var accessibilityDialogShow by remember {
         mutableStateOf(false)
@@ -102,6 +127,49 @@ fun LiveWallpaperSettingsScreen(
                     onCheckedChange = { c ->
                         viewModel.update(SettingsPreferencesKeys.IMAGE_TRANSITION, c)
                     })
+
+                SwitchPreference(
+                    title = stringResource(id = R.string.settings_item_parallax_wallpaper),
+                    summary = downloadPercent?.let {
+                        stringResource(R.string.settings_parallax_downloading, it)
+                    },
+                    checked = settings.parallaxEnabled,
+                    enabled = !isDownloading,
+                    endActions = {
+                        if (downloadPercent != null) {
+                            CircularProgressIndicator(
+                                progress = downloadPercent / 100f,
+                                strokeWidth = 2.dp,
+                                size = 20.dp,
+                            )
+                        }
+                    },
+                    onCheckedChange = { c ->
+                        viewModel.setParallaxEnabled(c)
+                    })
+
+                if (settings.parallaxEnabled) {
+                    var sensitivity by remember(settings.parallaxSensitivity) {
+                        mutableFloatStateOf(settings.parallaxSensitivity)
+                    }
+                    SliderPreference(
+                        title = stringResource(id = R.string.settings_item_parallax_sensitivity),
+                        summary = stringResource(id = R.string.settings_parallax_sensitivity_summary),
+                        value = sensitivity,
+                        onValueChange = { newValue -> sensitivity = newValue },
+                        onValueChangeFinished = {
+                            viewModel.update(
+                                SettingsPreferencesKeys.PARALLAX_SENSITIVITY, sensitivity
+                            )
+                        },
+                        valueText = stringResource(
+                            R.string.settings_parallax_sensitivity_value,
+                            Math.round(sensitivity * 100f)
+                        ),
+                        valueRange = 0.5f..2.0f,
+                        steps = 14,
+                    )
+                }
 
                 SwitchPreference(
                     title = stringResource(id = R.string.settings_item_video_wallpaper_reset_on_screen_off),
