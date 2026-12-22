@@ -21,3 +21,4 @@ local.properties
 /workpaper-lib/build
 /workpaper-lib/target
 /workpaper-lib/src/main/jniLibs
+.openidea
