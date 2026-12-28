@@ -29,9 +29,8 @@ fun SimpleDialog(
     onDismissRequest: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    if (show) {
-        OverlayDialog(
-            show = true, title = title, onDismissRequest = onDismissRequest, content = {
+    OverlayDialog(
+        show = show, title = title, onDismissRequest = onDismissRequest, content = {
                 if (content != null) {
                     content()
                 }
@@ -62,9 +61,8 @@ fun SimpleDialog(
                             }
                         })
                 }
-            }, modifier = modifier
-        )
-    }
+    }, modifier = modifier
+)
 }
 
 @Composable
