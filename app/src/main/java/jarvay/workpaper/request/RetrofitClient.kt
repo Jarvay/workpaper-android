@@ -21,7 +21,7 @@ import javax.inject.Singleton
 const val REPO = "Jarvay/workpaper-android-release"
 
 enum class RepoHost(val value: String) {
-    GH_FAST("ghfast.top"),
+    GH_FAST("ghproxy.io"),
     CDN_JSDELIVR("cdn.jsdelivr.net"),
     FASTLY_JSDELIVR("fastly.jsdelivr.net"),
     GCORE_JSDELIVR("gcore.jsdelivr.net"),
@@ -30,7 +30,7 @@ enum class RepoHost(val value: String) {
 val REPO_MIRRORS_MAP = mapOf(
     Pair(
         RepoHost.GH_FAST.value,
-        "https://ghfast.top/https://raw.githubusercontent.com/$REPO/main/"
+        "https://ghproxy.io/https://raw.githubusercontent.com/$REPO/main/"
     ),
     Pair(RepoHost.CDN_JSDELIVR.value, "https://cdn.jsdelivr.net/gh/$REPO@latest/"),
     Pair(RepoHost.FASTLY_JSDELIVR.value, "https://fastly.jsdelivr.net/gh/$REPO@latest/"),

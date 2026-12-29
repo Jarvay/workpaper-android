@@ -69,4 +69,18 @@ class MainActivityViewModel @Inject constructor(
             }
         }
     }
+
+    fun loadUpdatingLogs(
+        onSuccess: (List<UpdatingLogItem>) -> Unit,
+        onError: () -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                onSuccess(retrofitClient.updateService.updatingLog())
+            } catch (e: Exception) {
+                LogUtils.i(LOG_TAG, "loadUpdatingLogs failed", e.toString())
+                onError()
+            }
+        }
+    }
 }
