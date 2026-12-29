@@ -29,7 +29,6 @@
 //! ```
 
 use image::{ImageBuffer, Rgba, RgbaImage};
-use std::f32;
 use rand_distr::{Distribution, Normal};
 
 /// Represents an image with width, height and pixel data
