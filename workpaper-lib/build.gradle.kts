@@ -53,6 +53,9 @@ val cargoNdkBuild = tasks.register<Exec>("cargoNdkBuild") {
         "build", "--release"
     )
 
+    inputs.dir(file("src"))
+    inputs.file(file("Cargo.toml"))
+    inputs.file(file("Cargo.lock"))
     outputs.dir(file("src/main/jniLibs"))
 }
 

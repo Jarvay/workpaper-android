@@ -83,10 +83,8 @@ ksp {
 
 dependencies {
     implementation(project(":workpaper-lib"))
-    implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.lifecycle.runtime.compose.android)
     implementation(libs.androidx.lifecycle.service)
-    implementation(libs.androidx.junit.ktx)
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.media3.exoplayer)
     ksp(libs.androidx.room.compiler)
@@ -118,6 +116,7 @@ dependencies {
     implementation(libs.androidx.runtime.livedata)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.junit.ktx)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
@@ -141,6 +140,4 @@ dependencies {
     implementation(libs.androidx.glance.material)
 
     implementation(libs.utilcodex)
-
-    implementation(fileTree("libs"))
 }

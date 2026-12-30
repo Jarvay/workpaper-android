@@ -1,5 +1,6 @@
 package jarvay.workpaper.service
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
 import androidx.lifecycle.LifecycleService
@@ -55,6 +56,9 @@ class WorkpaperService @Inject constructor() : LifecycleService() {
         }
     }
 
+    // Intentionally does not call super: super returns START_STICKY, but this
+    // service must not be recreated by the system (P0 #4 fix).
+    @SuppressLint("MissingSuperCall")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lifecycle.coroutineScope.launch {
             if (workpaper.currentRuleId.value > -1) return@launch

@@ -56,6 +56,9 @@ fun UpgradeDialog(
             val id = download(url = it.apkUrl, context = context)
             val intent = Intent()
             intent.action = MainActivity.ACTION_APK_DOWNLOAD_ID
+            // The receiver is not exported; scope the implicit broadcast to
+            // this app so lint's UnsafeImplicitIntentLaunch is satisfied.
+            intent.setPackage(context.packageName)
             intent.putExtra(MainActivity.APK_DOWNLOAD_ID_KEY, id)
             context.sendBroadcast(intent)
         }

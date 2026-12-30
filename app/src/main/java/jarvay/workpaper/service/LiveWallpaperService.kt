@@ -20,9 +20,6 @@ import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import androidx.media3.common.util.UnstableApi
 import com.blankj.utilcode.util.LogUtils
 import dagger.hilt.android.AndroidEntryPoint
@@ -53,34 +50,19 @@ import kotlin.time.Duration.Companion.milliseconds
 
 
 @AndroidEntryPoint
-class LiveWallpaperService : WallpaperService(), LifecycleOwner {
+class LiveWallpaperService : WallpaperService() {
     @Inject
     lateinit var workpaper: Workpaper
     private var prevImageUri: String? = null
     private var surfaceSize = Size(0, 0)
-    override val lifecycle: Lifecycle
-        field = LifecycleRegistry(this)
-
-
-    override fun onCreate() {
-        super.onCreate()
-        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-    }
 
     @OptIn(UnstableApi::class)
     override fun onCreateEngine(): Engine {
         return LiveWallpaperEngine()
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-    }
-
     @UnstableApi
-    inner class LiveWallpaperEngine : Engine(), LifecycleOwner {
-        override val lifecycle: Lifecycle
-            field = LifecycleRegistry(this)
+    inner class LiveWallpaperEngine : Engine() {
         private var surfaceView: GLWallpaperSurfaceView? = null
         private var renderer: WallpaperRenderer? = null
         private val player: MediaPlayer = MediaPlayer()
@@ -223,8 +205,6 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                     changeVideoSource(it.toUri())
                 }
             }
-
-            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         }
 
         override fun onDestroy() {
@@ -241,7 +221,6 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                 LogUtils.e(LOG_TAG, "Failed to release player", e)
             }
 
-            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
             destroyRendererOnGlThread()
             unregisterReceiver(screenStateReceiver)
         }
@@ -257,19 +236,9 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
 
             if (renderer == null) return
 
-            when (renderer!!.wallpaperType) {
-                WallpaperType.IMAGE -> {
-                    onImageVisibleChanged()
-                }
-
-                WallpaperType.VIDEO -> {
-                    onVideoVisibleChanged(visible)
-                }
+            if (renderer!!.wallpaperType == WallpaperType.VIDEO) {
+                onVideoVisibleChanged(visible)
             }
-        }
-
-        private fun onImageVisibleChanged() {
-            if (renderer == null) return
         }
 
         private fun onVideoVisibleChanged(visible: Boolean) {

@@ -358,7 +358,7 @@ class Workpaper @Inject constructor(
             return@withContext nextWallpaper.value
         }
 
-        val size = getScreenSize()
+        val size = getScreenSize(context)
         val imageUrl = webWallpaperApi.getApi().getImageUrl(size.width, size.height)
 
         val uri = downloadImage(context = context, url = imageUrl) ?: return@withContext null

@@ -31,9 +31,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -111,9 +113,7 @@ fun AlbumDetailScreen(
     var selecting by remember {
         mutableStateOf(false)
     }
-    var checkedState by remember {
-        mutableStateOf(setOf<Long>())
-    }
+    val checkedState = remember { mutableStateMapOf<Long, Boolean>() }
     var deleteDialogShow by remember {
         mutableStateOf(false)
     }
@@ -183,7 +183,7 @@ fun AlbumDetailScreen(
 
     BackHandler(enabled = selecting) {
         selecting = false
-        checkedState = mutableSetOf()
+        checkedState.clear()
     }
 
     Scaffold(
@@ -206,9 +206,9 @@ fun AlbumDetailScreen(
                             deleteDialogShow = false
                         }
                     ) {
-                        viewModel.deleteWallpapers(checkedState.toList())
+                        viewModel.deleteWallpapers(checkedState.keys.toList())
                         selecting = false
-                        checkedState = emptySet()
+                        checkedState.clear()
                     }
 
                     OverlayListPopup(
@@ -292,8 +292,10 @@ fun AlbumDetailScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             actionsShow = false
-                                            checkedState =
-                                                wallpapers.map { it.wallpaperId }.toMutableSet()
+                                            checkedState.clear()
+                                            wallpapers.forEach {
+                                                checkedState[it.wallpaperId] = true
+                                            }
                                         }
                                         .padding(horizontal = 20.dp, vertical = 12.dp)
                                 )
@@ -305,7 +307,7 @@ fun AlbumDetailScreen(
                                         .clickable {
                                             actionsShow = false
                                             selecting = false
-                                            checkedState = emptySet()
+                                            checkedState.clear()
                                         }
                                         .padding(horizontal = 20.dp, vertical = 12.dp)
                                 )
@@ -337,25 +339,29 @@ fun AlbumDetailScreen(
                 }
             }) {
                 if (isRelatedMode) {
-                    val infiniteTransition =
-                        rememberInfiniteTransition(label = "infinite transition")
-                    val rotate by infiniteTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = infiniteRepeatable(tween(1000), RepeatMode.Restart),
-                        label = "rotate"
-                    )
+                    if (loading) {
+                        val infiniteTransition =
+                            rememberInfiniteTransition(label = "infinite transition")
+                        val rotate by infiniteTransition.animateFloat(
+                            initialValue = 0f,
+                            targetValue = 360f,
+                            animationSpec = infiniteRepeatable(tween(1000), RepeatMode.Restart),
+                            label = "rotate"
+                        )
 
-                    Icon(
-                        modifier = Modifier.graphicsLayer {
-                            if (loading) {
-                                rotationZ = rotate
-                            }
-                        },
-                        imageVector = MiuixIcons.Refresh,
-                        contentDescription = "",
-                        tint = Color.White
-                    )
+                        Icon(
+                            modifier = Modifier.graphicsLayer { rotationZ = rotate },
+                            imageVector = MiuixIcons.Refresh,
+                            contentDescription = "",
+                            tint = Color.White
+                        )
+                    } else {
+                        Icon(
+                            imageVector = MiuixIcons.Refresh,
+                            contentDescription = "",
+                            tint = Color.White
+                        )
+                    }
                 } else {
                     Icon(MiuixIcons.Add, contentDescription = stringResource(id = R.string.add))
                 }
@@ -378,10 +384,7 @@ fun AlbumDetailScreen(
                 selecting = selecting,
                 viewModel = viewModel,
                 listState = listState,
-            ) { checked, uri ->
-                checkedState =
-                    updateCheckedState(checked, uri, checkedState)
-            }
+            )
         }
     }
 
@@ -410,14 +413,11 @@ fun AlbumDetailScreen(
 private fun WallpaperList(
     album: Album,
     wallpapers: List<Wallpaper>,
-    checkedState: Set<Long>,
+    checkedState: SnapshotStateMap<Long, Boolean>,
     selecting: Boolean,
     viewModel: AlbumDetailViewModel,
     listState: LazyStaggeredGridState,
-    onItemCheckedChange: (Boolean, Long) -> Unit = { _: Boolean, _: Long -> }
 ) {
-
-
     LazyVerticalStaggeredGrid(
         state = listState,
         modifier = Modifier.padding(top = 16.dp),
@@ -429,12 +429,13 @@ private fun WallpaperList(
                 album = album,
                 viewModel = viewModel,
                 selecting = selecting,
-                checkedState = checkedState,
-                onItemCheckedChange = onItemCheckedChange
+                checked = checkedState[it.wallpaperId] == true,
+                onItemCheckedChange = { newChecked ->
+                    checkedState[it.wallpaperId] = newChecked
+                }
             ) {
                 if (selecting) {
-                    val checked = !checkedState.contains(it.wallpaperId)
-                    onItemCheckedChange(checked, it.wallpaperId)
+                    checkedState[it.wallpaperId] = !(checkedState[it.wallpaperId] == true)
                 }
             }
         }
@@ -448,8 +449,8 @@ private fun WallpaperItem(
     album: Album,
     viewModel: AlbumDetailViewModel,
     selecting: Boolean,
-    checkedState: Set<Long>,
-    onItemCheckedChange: (Boolean, Long) -> Unit,
+    checked: Boolean,
+    onItemCheckedChange: (Boolean) -> Unit,
     onClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -565,12 +566,9 @@ private fun WallpaperItem(
                             .padding(8.dp)
                     ) {
                         Checkbox(
-                            state = if (checkedState.contains(wallpaper.wallpaperId)) ToggleableState.On else ToggleableState.Off,
+                            state = if (checked) ToggleableState.On else ToggleableState.Off,
                             onClick = {
-                                onItemCheckedChange(
-                                    !checkedState.contains(wallpaper.wallpaperId),
-                                    wallpaper.wallpaperId
-                                )
+                                onItemCheckedChange(!checked)
                             }
                         )
                     }
@@ -609,18 +607,4 @@ private fun WallpaperItem(
             }
         }
     }
-}
-
-private fun updateCheckedState(
-    checked: Boolean,
-    wallpaperId: Long,
-    checkedState: Set<Long>
-): MutableSet<Long> {
-    val checkedSet = checkedState.toMutableSet()
-    if (checked) {
-        checkedSet.add(wallpaperId)
-    } else {
-        checkedSet.remove(wallpaperId)
-    }
-    return checkedSet
 }

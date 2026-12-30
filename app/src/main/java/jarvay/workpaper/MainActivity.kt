@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity() {
 
     private var apkDownloadId: Long? = null
 
+    private var contentDynamicColor: Boolean? = null
+
     private val downloadStartReceiver: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (context == null || intent == null) return
@@ -64,19 +66,22 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
-        viewModel.settings.observe(this) {
+        viewModel.settings.observe(this) { settings ->
             val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
             activityManager.let { manager ->
                 manager.appTasks.forEach { task ->
-                    task?.setExcludeFromRecents(it.hideInRecentTask)
+                    task?.setExcludeFromRecents(settings.hideInRecentTask)
                 }
             }
-        }
 
-        viewModel.settings.observe(this) {
-            setContent {
-                WorkpaperTheme(dynamicColor = it.enableDynamicColor) {
-                    WorkpaperApp(mainActivityViewModel = viewModel)
+            // Only rebuild content when dynamic color actually changes,
+            // instead of on every settings emission.
+            if (contentDynamicColor != settings.enableDynamicColor) {
+                contentDynamicColor = settings.enableDynamicColor
+                setContent {
+                    WorkpaperTheme(dynamicColor = settings.enableDynamicColor) {
+                        WorkpaperApp(mainActivityViewModel = viewModel)
+                    }
                 }
             }
         }
@@ -86,7 +91,7 @@ class MainActivity : ComponentActivity() {
         val intentFilter = IntentFilter(ACTION_APK_DOWNLOAD_ID)
 
         ContextCompat.registerReceiver(
-            this, downloadStartReceiver, intentFilter, ContextCompat.RECEIVER_EXPORTED
+            this, downloadStartReceiver, intentFilter, ContextCompat.RECEIVER_NOT_EXPORTED
         )
     }
 
@@ -94,7 +99,7 @@ class MainActivity : ComponentActivity() {
         val intentFilter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
 
         ContextCompat.registerReceiver(
-            this, downloadCompleteReceiver, intentFilter, ContextCompat.RECEIVER_EXPORTED
+            this, downloadCompleteReceiver, intentFilter, ContextCompat.RECEIVER_NOT_EXPORTED
         )
     }
 

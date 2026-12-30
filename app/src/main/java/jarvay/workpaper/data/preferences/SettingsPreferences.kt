@@ -25,34 +25,7 @@ data class SettingsPreferences(
     var imageTransition: Boolean,
     var repoMirror: String,
     var downloadOnlyOnWifi: Boolean,
-) {
-
-    override fun equals(other: Any?): Boolean {
-        return hashCode() == other.hashCode()
-    }
-
-    override fun hashCode(): Int {
-        var result = startWithPrevRule.hashCode()
-        result = 31 * result + enableNotification.hashCode()
-        result = 31 * result + notificationOngoing.hashCode()
-        result = 31 * result + alsoSetLockWallpaper.hashCode()
-        result = 31 * result + hideInRecentTask.hashCode()
-        result = 31 * result + autoCheckUpdate.hashCode()
-        result = 31 * result + enableDynamicColor.hashCode()
-        result = 31 * result + disableWhenPlayingAudio.hashCode()
-        result = 31 * result + useLiveWallpaper.hashCode()
-        result = 31 * result + videoResetProgressOnScreenOff.hashCode()
-        result = 31 * result + defaultStyleId.hashCode()
-        result = 31 * result + forcedUsedRuleId.hashCode()
-        result = 31 * result + doubleTapEvent.hashCode()
-        result = 31 * result + enableLog.hashCode()
-        result = 31 * result + wallpaperScrollable.hashCode()
-        result = 31 * result + imageTransition.hashCode()
-        result = 31 * result + repoMirror.hashCode()
-        result = 31 * result + downloadOnlyOnWifi.hashCode()
-        return result
-    }
-}
+)
 
 data object SettingsPreferencesKeys {
     val START_WITH_PREV_RULE = booleanPreferencesKey("startWithPrevRule")

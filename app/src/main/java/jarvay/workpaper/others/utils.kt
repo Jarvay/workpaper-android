@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.Resources
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Environment
@@ -29,6 +28,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -114,13 +114,13 @@ fun showToast(context: Context, @StringRes strId: Int) {
     showToast(context, context.getString(strId))
 }
 
-fun getScreenSize(): Size {
-    val dm = Resources.getSystem().displayMetrics
+fun getScreenSize(context: Context): Size {
+    val dm = context.resources.displayMetrics
     return Size(dm.widthPixels, dm.heightPixels)
 }
 
-fun getWallpaperSize(): Size {
-    val screenSize = getScreenSize()
+fun getWallpaperSize(context: Context): Size {
+    val screenSize = getScreenSize(context)
     val ratio = screenSize.width.toFloat() / screenSize.height.toFloat()
     return if (screenSize.width > MAX_WALLPAPER_WIDTH) {
         Size(MAX_WALLPAPER_WIDTH, (MAX_WALLPAPER_WIDTH / ratio).toInt())
@@ -161,7 +161,7 @@ fun runningPreferencesFlow(dataStore: DataStore<Preferences>): Flow<RunningPrefe
             currentVideoContentUri = currentVideoContentUri,
             currentRuleId = currentRuleId
         )
-    }
+    }.distinctUntilChanged()
 }
 
 fun download(url: String, context: Context): Long {

@@ -70,7 +70,7 @@ enum class WorkpaperPage(
 @Composable
 fun HomeScreen(
     onNavigate: (Route) -> Unit,
-    pages: Array<WorkpaperPage> = WorkpaperPage.entries.toTypedArray(),
+    pages: List<WorkpaperPage> = WorkpaperPage.entries.toList(),
     homeScreenViewModel: HomeScreenViewModel = hiltViewModel(),
 ) {
     val pagerState = rememberPagerState(pageCount = { pages.size })
@@ -176,7 +176,7 @@ fun HomeScreen(
 @Composable
 fun HomePagerScreen(
     pagerState: PagerState,
-    pages: Array<WorkpaperPage>,
+    pages: List<WorkpaperPage>,
     modifier: Modifier = Modifier,
     onNavigate: (Route) -> Unit
 ) {
@@ -227,7 +227,7 @@ private fun checkPermissions(context: Context, onRequestPermission: () -> Unit):
 @Composable
 private fun TopBar(
     onNavigate: (Route) -> Unit,
-    pages: Array<WorkpaperPage>,
+    pages: List<WorkpaperPage>,
     pagerState: PagerState,
 ) {
     var albumCreateDialogShow by rememberSaveable {

@@ -3,7 +3,7 @@
 - 来源:合并千问与 hy4-flash 两份报告经核验属实的优化发现(含单方提出、经另一方确认的条目)。报告间异议的裁定历史已移除。
 - 核验方式:关键论断逐条对照源码(P0 全部抽查、P1/P2 大部分抽查);机制性结论另对照 AndroidX / WorkManager / Android 14 / gradle-actions 官方资料。
 - 日期:2026-12-30
-- 状态说明:第一节所有条目均经源码核实属实;P0 全部 12 项已修复并通过编译与单元测试(单测仅模板用例,未覆盖 P0 逻辑);修复经二次源码核验后追加 4 处补丁(见 P0 表"二次补丁"标注),再次通过编译与单元测试;**2026-12-30 #4 的 `onCreate` 无条件 `startForeground` 经用户决策回滚(服从用户设置优先),恢复按 `enableNotification` 条件化调用,#4 其余修复保留**;**P1 全部 14 项已修复并经编译(`assembleDebug`/`testDebugUnitTest`)与 Rust 单测(`cargo test`)通过,修复方案见 P1 表"修复方案(已实施)"列;App 单测仍为模板用例,运行时行为待实机复验;P2 尚未修复;待验证与未定论事项集中在第二节。**2026-12-30 #13 图片下采样先经用户决策回滚(画质优先),随后以保画质版重实施(比率采样替代 2 的幂采样),见 P1 表 #13;P1 其余 13 项修复保留**
+- 状态说明:第一节所有条目均经源码核实属实;P0 全部 12 项已修复并通过编译与单元测试(单测仅模板用例,未覆盖 P0 逻辑);修复经二次源码核验后追加 4 处补丁(见 P0 表"二次补丁"标注),再次通过编译与单元测试;**2026-12-30 #4 的 `onCreate` 无条件 `startForeground` 经用户决策回滚(服从用户设置优先),恢复按 `enableNotification` 条件化调用,#4 其余修复保留**;**P1 全部 14 项已修复并经编译(`assembleDebug`/`testDebugUnitTest`)与 Rust 单测(`cargo test`)通过,修复方案见 P1 表"修复方案(已实施)"列;App 单测仍为模板用例,运行时行为待实机复验;**P2 于 2026-12-30 处理:#28(除 `Size.ORIGINAL`)、#29、#30、#32、#36 已修复并经 `assembleDebug`/`testDebugUnitTest` 通过;#27、#31、#33、#34、#35 经用户决策暂缓(详见 P2 表状态列);待验证与未定论事项集中在第二节。**2026-12-30 #13 图片下采样先经用户决策回滚(画质优先),随后以保画质版重实施(比率采样替代 2 的幂采样),见 P1 表 #13;P1 其余 13 项修复保留**
 
 ---
 
@@ -53,18 +53,20 @@
 
 ### P2 — 数据层 / UI / 工程化 / 安全
 
-| # | 问题 | 定位 |
-|---|------|------|
-| 27 | Room:`wallpapers` 缺索引(schema 10.json 唯一索引块属 `rule_album_relations`)、无外键级联、删除相册非事务 | `10.json:172-189`;`AlbumListViewModel.kt:45-67` |
-| 28 | Compose:缩略图用 `Size.ORIGINAL` 解码;整 `Set<Long>` 传参致全网格重组;FAB `rememberInfiniteTransition` 非加载态常驻运行;`HomeScreen` 的 `Array` 不稳定参数 | `AlbumDetailScreen.kt:339-358,374-451,465-476,568-571`;`HomeScreen.kt:74` |
-| 29 | `MainActivity`:重复观察同一 LiveData 且每次设置变更重调 `setContent`;内部广播注册为 `RECEIVER_EXPORTED` | `MainActivity.kt:67-82,88-90` |
-| 30 | `SettingsPreferences.equals` 仅比较 `hashCode()`;`runningPreferencesFlow` 缺 `distinctUntilChanged` | `SettingsPreferences.kt:30-32`;`utils.kt:128-143` |
-| 31 | 安全:`usesCleartextTraffic="true"` 全局明文;ProGuard 未保护 `data.webWallpaperApi` 的 Gson 数据类;`PEXELS_API_KEY` 明文进 BuildConfig;APK 下载无签名/哈希校验 | `AndroidManifest.xml:47`;`proguard-rules.pro:27`;`app/build.gradle.kts:39` |
-| 32 | 依赖与构建:`junit.ktx` 为 `implementation` 而非 test;`ui-graphics` 重复声明;`fileTree("libs")` 目录不存在;`cargoNdkBuild` 只声明 outputs 未声明 Rust 源码输入;CI 用 JDK 17 而项目要求 JVM 21;`gradle-version: current` 应回归默认 `wrapper`;无 test/lint 门禁与 mapping 归档 | `app/build.gradle.kts:86,89,105,145`;`workpaper-lib/build.gradle.kts:40-57`;`release.yml:18,36` |
-| 33 | `gradle.properties` 未开 parallel/caching/configuration cache(开启前需验证兼容性,见二-B) | `gradle.properties` |
-| 34 | 测试仅两个模板用例,10 个 Room 版本无迁移测试 | `ExampleUnitTest`/`ExampleInstrumentedTest` |
-| 35 | 架构债:`Workpaper` 上帝类;全项目字段注入 `@Inject lateinit var` 不利测试;`WorkpaperService.onStartCommand` 与 `getRuleToApply` 重复 forced/prevRule 逻辑 | `Workpaper.kt`;`WorkpaperService.kt:64-91,291-312` |
-| 36 | 杂项清理:Service 级 `LifecycleRegistry` 只派发无人观察(与 Engine 级为两个独立 registry,`LiveWallpaperService.kt:58-59,64,74` 与 `:217,233`;补发 `ON_START/ON_STOP` 不改变现有行为,属清理项);`onImageVisibleChanged` 空实现;注释掉的 debug 日志;`JNIWrapper` 疑似未使用方法;后台 Receiver 中 Toast 应改通知;`getScreenSize()` 用 `Resources.getSystem()` 不准;Service 加 `@Singleton` 无效;`rule.interval*60*1000` 为 Int 乘法(溢出阈值约 35791 分钟,实际难触发) | `LiveWallpaperService.kt:260-262` 等 |
+> 2026-12-30:P2 已处理 #28(除 `Size.ORIGINAL`)、#29、#30、#32、#36,经 `assembleDebug`/`testDebugUnitTest`/`lintRelease` 通过;#27、#31、#33、#34、#35 经用户决策暂缓,详见各行标注。新增 lint 门禁暴露的 2 个 error 已修复:`WorkpaperService.onStartCommand` 加 `@SuppressLint("MissingSuperCall")`(有意不调 super,返回 `START_NOT_STICKY`);`UpgradeDialog` 的 `actionApkDownloadId` 广播加 `setPackage`(配合 #29 的 `RECEIVER_NOT_EXPORTED`)。
+
+| # | 问题 | 定位 | 状态(2026-12-30) |
+|---|------|------|------|
+| 27 | Room:`wallpapers` 缺索引(schema 10.json 唯一索引块属 `rule_album_relations`)、无外键级联、删除相册非事务 | `10.json:172-189`;`AlbumListViewModel.kt:45-67` | **暂缓(用户决策:迁移生成测试成本稍大)**。索引与外键级联属 schema 变更需升版本 10→11 并提供迁移(外键需重建表,SQLite 不能 ALTER 加外键,需先清理孤儿行);删除相册事务化为纯代码修复(`@Transaction`),不需升版本 |
+| 28 | Compose:缩略图用 `Size.ORIGINAL` 解码;整 `Set<Long>` 传参致全网格重组;FAB `rememberInfiniteTransition` 非加载态常驻运行;`HomeScreen` 的 `Array` 不稳定参数 | `AlbumDetailScreen.kt:339-358,374-451,465-476,568-571`;`HomeScreen.kt:74` | **已修复(除 `Size.ORIGINAL`)**:`Size.ORIGINAL` 保留(用户决策:保持比例需要);选中状态改 `SnapshotStateMap<Long, Boolean>` 按键追踪,仅勾选项重组,`WallpaperItem` 改收 `checked: Boolean`;FAB 旋转动画仅在 `loading` 时创建;`HomeScreen`/`HomePagerScreen`/`TopBar` 的 `pages` 改 `List<WorkpaperPage>`(默认 `entries.toList()`) |
+| 29 | `MainActivity`:重复观察同一 LiveData 且每次设置变更重调 `setContent`;内部广播注册为 `RECEIVER_EXPORTED` | `MainActivity.kt:67-82,88-90` | **已修复**:合并为单个观察者,`setContent` 仅在 `enableDynamicColor` 变化时重调(新增 `contentDynamicColor` 字段);两个下载广播接收器改 `RECEIVER_NOT_EXPORTED`(`ACTION_DOWNLOAD_COMPLETE` 可由任意应用发送,非系统专属,经核实) |
+| 30 | `SettingsPreferences.equals` 仅比较 `hashCode()`;`runningPreferencesFlow` 缺 `distinctUntilChanged` | `SettingsPreferences.kt:30-32`;`utils.kt:128-143` | **已修复**:移除自定义 `equals`/`hashCode`,改用 data class 生成实现;`runningPreferencesFlow` 追加 `distinctUntilChanged()`(`RunningPreferences` 为 data class,equality 有效) |
+| 31 | 安全:`usesCleartextTraffic="true"` 全局明文;ProGuard 未保护 `data.webWallpaperApi` 的 Gson 数据类;`PEXELS_API_KEY` 明文进 BuildConfig;APK 下载无签名/哈希校验 | `AndroidManifest.xml:47`;`proguard-rules.pro:27`;`app/build.gradle.kts:39` | **暂缓(用户决策:开源应用,暂时忽略)** |
+| 32 | 依赖与构建:`junit.ktx` 为 `implementation` 而非 test;`ui-graphics` 重复声明;`fileTree("libs")` 目录不存在;`cargoNdkBuild` 只声明 outputs 未声明 Rust 源码输入;CI 用 JDK 17 而项目要求 JVM 21;`gradle-version: current` 应回归默认 `wrapper`;无 test/lint 门禁与 mapping 归档 | `app/build.gradle.kts:86,89,105,145`;`workpaper-lib/build.gradle.kts:40-57`;`release.yml:18,36` | **已修复**:`androidx.junit.ktx` 改 `androidTestImplementation`;移除重复 `compose.ui.graphics`(保留 BOM 管理项)与不存在的 `fileTree("libs")`;`cargoNdkBuild` 增加 `inputs`(src 目录、`Cargo.toml`、`Cargo.lock`);CI `java-version` 17→21;移除 `gradle-version: current`(回归 wrapper);CI 增加 `testDebugUnitTest lintRelease` 门禁;发布产物追加 mapping.txt 归档 |
+| 33 | `gradle.properties` 未开 parallel/caching/configuration cache(开启前需验证兼容性,见二-B) | `gradle.properties` | **暂缓(用户决策:暂不处理)** |
+| 34 | 测试仅两个模板用例,10 个 Room 版本无迁移测试 | `ExampleUnitTest`/`ExampleInstrumentedTest` | **暂缓(用户决策:暂不处理)** |
+| 35 | 架构债:`Workpaper` 上帝类;全项目字段注入 `@Inject lateinit var` 不利测试;`WorkpaperService.onStartCommand` 与 `getRuleToApply` 重复 forced/prevRule 逻辑 | `Workpaper.kt`;`WorkpaperService.kt:64-91,291-312` | **暂缓(用户决策:暂不处理)** |
+| 36 | 杂项清理:Service 级 `LifecycleRegistry` 只派发无人观察(与 Engine 级为两个独立 registry,`LiveWallpaperService.kt:58-59,64,74` 与 `:217,233`;补发 `ON_START/ON_STOP` 不改变现有行为,属清理项);`onImageVisibleChanged` 空实现;注释掉的 debug 日志;`JNIWrapper` 疑似未使用方法;后台 Receiver 中 Toast 应改通知;`getScreenSize()` 用 `Resources.getSystem()` 不准;Service 加 `@Singleton` 无效;`rule.interval*60*1000` 为 Int 乘法(溢出阈值约 35791 分钟,实际难触发) | `LiveWallpaperService.kt:260-262` 等 | **已清理(部分此前已随 P0/P1 完成)**:移除 `LiveWallpaperService` Service 级与 Engine 级两个只写 `LifecycleRegistry`(无人观察,连同 `LifecycleOwner` 实现与 import);移除空 `onImageVisibleChanged`,`onVisibilityChanged` 简化为仅视频分支;`JNIWrapper` 移除未使用的 `testConnection`/`passthrough`/`scaleFixedRatio`/`centerCrop`/`getInfo`/`setAlpha`(保留 `blur`/`noise`/`effect`;Rust 侧对应函数未动);`getScreenSize`/`getWallpaperSize` 改收 `Context` 并用 `context.resources.displayMetrics`(更新 `WallpaperWorker`/`Workpaper` 调用方)。**注**:`interval` Int 乘法已随 P0 #5 修复(`toLong()*60L*1000L`);`WorkpaperService` 的 `@Singleton` 已随 P0 #4 移除;注释 debug 日志与 Receiver Toast 经核查现状已无(Receiver 均已走通知),`showToast` 工具函数现无调用方,保留未删 |
 
 ---
 
@@ -94,6 +96,6 @@
 3. **渲染层**:Engine 取消 `MainScope` 泄漏并清理生命周期事件(Service 级 registry 冗余;补发 `ON_START/ON_STOP` 属清理项)、GL 资源经 `queueEvent` 在 GL 线程释放、视频息屏切 `RENDERMODE_WHEN_DIRTY`、缓存 uniform location
 4. **数据与 UI 正确性**:去 `allowMainThreadQueries()`、补索引/级联/事务、修 `Migration_1_2`、`StyleDao.exists`、`RuleForm` 选项错位、默认样式优先级
 5. **性能**:合并 JNI 调用 + `AndroidBitmap_lockPixels`、`handleBitmapStyle` 跳过无谓 copy、评估 ExoPlayer 迁移
-6. **工程化**:安全(明文流量、导出广播、ProGuard、API Key)、CI 统一 JDK 21 + wrapper + 测试/lint 门禁、依赖清理、补 Room 迁移与核心逻辑单测
+6. **工程化**:~~安全(明文流量、导出广播、ProGuard、API Key)~~(#31 暂缓)、CI 统一 JDK 21 + wrapper + 测试/lint 门禁、依赖清理(#32 已完成,2026-12-30)、补 Room 迁移与核心逻辑单测(#27/#34 暂缓)
 
 > 动手顺序中涉及待验证项(配置缓存兼容性、前台服务 ROM 行为、GL 泄漏量级)时,先按第二节确认后再实施。
