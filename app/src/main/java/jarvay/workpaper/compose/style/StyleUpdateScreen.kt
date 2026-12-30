@@ -1,7 +1,9 @@
 package jarvay.workpaper.compose.style
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jarvay.workpaper.compose.Route
 import jarvay.workpaper.viewModel.StyleFormViewModel
 
@@ -13,9 +15,12 @@ fun StyleUpdateScreen(
         factory.create(styleId)
     },
 ) {
+    val values by viewModel.style.collectAsStateWithLifecycle()
+    if (values == null) return
+
     StyleForm(
         onNavigate = onNavigate,
-        values = viewModel.style
+        values = values
     ) { style ->
         viewModel.update(style.copy())
         onNavigate(Route.Home)

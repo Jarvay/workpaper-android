@@ -27,5 +27,5 @@ interface WallpaperDao {
     suspend fun deleteByAlbumId(albumId: Long)
 
     @Query("SELECT EXISTS (SELECT * FROM wallpapers WHERE contentUri=:contentUri )")
-    fun existsByContentUri(contentUri: String): Boolean
+    suspend fun existsByContentUri(contentUri: String): Boolean
 }

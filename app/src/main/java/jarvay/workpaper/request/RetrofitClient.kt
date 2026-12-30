@@ -7,9 +7,12 @@ import dagger.hilt.EntryPoints
 import jarvay.workpaper.EntryPoint
 import jarvay.workpaper.R
 import jarvay.workpaper.others.Global
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -43,6 +46,20 @@ class RequestInterceptor(val context: Context) : Interceptor {
         const val LOG_TAG = "RETROFIT_INTERCEPTOR"
     }
 
+    @Volatile
+    private var mirrorKey: String = RepoHost.GH_FAST.value
+
+    private val mirrorCollector = lazy {
+        val workpaper =
+            EntryPoints.get(context.applicationContext, EntryPoint::class.java).workpaper()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            workpaper.settingsPreferencesRepository.settingsPreferencesFlow
+                .map { it.repoMirror }
+                .distinctUntilChanged()
+                .collect { mirrorKey = it }
+        }
+    }
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val connectivityManager =
             context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -55,11 +72,9 @@ class RequestInterceptor(val context: Context) : Interceptor {
             }
         }
 
-        val workpaper =
-            EntryPoints.get(context.applicationContext, EntryPoint::class.java).workpaper()
-        val mirrorKey = runBlocking {
-            workpaper.settingsPreferencesRepository.settingsPreferencesFlow.first().repoMirror
-        }
+        // OkHttp interceptors are synchronous; keep the mirror in a cached
+        // field updated by a Flow collector instead of blocking with runBlocking.
+        mirrorCollector.value
         val mirror =
             (REPO_MIRRORS_MAP[mirrorKey] ?: REPO_MIRRORS_MAP[RepoHost.GH_FAST.value]).toString()
         val url = chain.request().url.toString().replace(RetrofitClient.BASE_URL, mirror)

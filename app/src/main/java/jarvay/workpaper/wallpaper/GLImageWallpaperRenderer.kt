@@ -38,10 +38,16 @@ class GLImageWallpaperRenderer : GLSurfaceView.Renderer, GLWallpaperRenderer() {
     private var currentOffset = 0f
     private var screenWidth = 0
     private var screenHeight = 0
+    private var texture1Location = -1
+    private var texture2Location = -1
+    private var alphaLocation = -1
 
     override fun onSurfaceCreated(p0: GL10?, p1: EGLConfig?) {
         GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
         initProgram()
+        texture1Location = GLES20.glGetUniformLocation(program, "texture1")
+        texture2Location = GLES20.glGetUniformLocation(program, "texture2")
+        alphaLocation = GLES20.glGetUniformLocation(program, "alpha")
         GLES20.glGenTextures(2, textureHandles, 0)
 
         for (i in 0 until 2) {
@@ -89,7 +95,7 @@ class GLImageWallpaperRenderer : GLSurfaceView.Renderer, GLWallpaperRenderer() {
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureHandles[currentTextureIndex])
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "texture1"), 0)
+        GLES20.glUniform1i(texture1Location, 0)
 
         if (transitionAlpha > 0f) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
@@ -97,10 +103,10 @@ class GLImageWallpaperRenderer : GLSurfaceView.Renderer, GLWallpaperRenderer() {
                 GLES20.GL_TEXTURE_2D,
                 textureHandles[(currentTextureIndex + 1) % 2]
             )
-            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "texture2"), 1)
+            GLES20.glUniform1i(texture2Location, 1)
         }
 
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "alpha"), transitionAlpha)
+        GLES20.glUniform1f(alphaLocation, transitionAlpha)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4)
 
@@ -196,6 +202,7 @@ class GLImageWallpaperRenderer : GLSurfaceView.Renderer, GLWallpaperRenderer() {
             pendingBitmaps[i] = null
         }
         GLES20.glDeleteTextures(2, textureHandles, 0)
+        deleteProgram()
     }
 
     private fun swapTextures() {

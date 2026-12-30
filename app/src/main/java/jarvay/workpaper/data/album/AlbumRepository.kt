@@ -14,11 +14,11 @@ class AlbumRepository @Inject constructor(
     fun getAlbumWithWallpapers(albumId: Long) = albumDao.findFlowById(albumId)
     fun getAlbum(albumId: Long) = albumDao.findAlbumFlowById(albumId)
 
-    fun existsByName(name: String): Boolean {
+    suspend fun existsByName(name: String): Boolean {
         return albumDao.existsByName(name)
     }
 
-    fun exists(name: String, albumId: Long): Boolean {
+    suspend fun exists(name: String, albumId: Long): Boolean {
         return albumDao.exists(name, albumId)
     }
 

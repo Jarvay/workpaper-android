@@ -40,14 +40,14 @@ interface AlbumDao {
         WHERE albums.id = :id
     """
     )
-    fun findById(id: Long): AlbumWithWallpapers?
+    suspend fun findById(id: Long): AlbumWithWallpapers?
 
 
     @Query("SELECT EXISTS (SELECT * FROM albums WHERE name=:name )")
-    fun existsByName(name: String): Boolean
+    suspend fun existsByName(name: String): Boolean
 
     @Query("SELECT EXISTS (SELECT * FROM albums WHERE name=:name AND id != :albumId)")
-    fun exists(name: String, albumId: Long): Boolean
+    suspend fun exists(name: String, albumId: Long): Boolean
 
     @Insert
     suspend fun insert(item: Album)

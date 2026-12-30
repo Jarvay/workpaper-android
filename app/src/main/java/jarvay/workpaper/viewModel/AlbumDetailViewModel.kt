@@ -9,7 +9,9 @@ import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.BitmapImage
 import coil3.ImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.size.Size
@@ -42,6 +44,7 @@ class AlbumDetailViewModel @AssistedInject constructor(
 ) : ViewModel() {
 
     private val imageRatioCache = mutableMapOf<String, Float>()
+    private var fallbackImageLoader: ImageLoader? = null
 
     val albumWithWallpapers = repository.getAlbumWithWallpapers(albumId = albumId).stateIn(
         viewModelScope, STATE_IN_STATED, null
@@ -321,20 +324,22 @@ class AlbumDetailViewModel @AssistedInject constructor(
             }
 
             try {
-                val imageLoader = ImageLoader(context)
+                val loader = fallbackImageLoader ?: ImageLoader(context.applicationContext)
+                    .also { fallbackImageLoader = it }
                 val request = ImageRequest.Builder(context)
                     .data(uri)
                     .size(Size.ORIGINAL)
                     .allowHardware(false)
+                    .memoryCachePolicy(CachePolicy.DISABLED)
+                    .diskCachePolicy(CachePolicy.DISABLED)
                     .build()
 
-                val result = imageLoader.execute(request)
-                result.image?.let { image ->
-                    if (image.height > 0) {
-                        val ratio = image.width.toFloat() / image.height
-                        imageRatioCache[uriString] = ratio
-                        return@withContext ratio
-                    }
+                val image = loader.execute(request).image
+                if (image is BitmapImage && image.height > 0) {
+                    val ratio = image.width.toFloat() / image.height
+                    imageRatioCache[uriString] = ratio
+                    image.bitmap.recycle()
+                    return@withContext ratio
                 }
             } catch (e: Exception) {
                 LogUtils.e("Full image load failed for $uri", e)

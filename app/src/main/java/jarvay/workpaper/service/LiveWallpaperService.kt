@@ -46,6 +46,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -111,13 +113,14 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
 
                 if (intent.action == Intent.ACTION_SCREEN_ON) {
                     isScreenOn = true
+                    if (renderer?.wallpaperType == WallpaperType.VIDEO) {
+                        onVideoVisibleChanged(isVisible)
+                    }
                 }
                 if (intent.action == Intent.ACTION_SCREEN_OFF) {
                     isScreenOn = false
+                    onVideoVisibleChanged(visible = false)
                     try {
-                        if (player.isPlaying) {
-                            player.pause()
-                        }
                         if (resetOnScreenOff) {
                             player.seekTo(0)
                         }
@@ -239,7 +242,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             }
 
             lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-            renderer?.destroy()
+            destroyRendererOnGlThread()
             unregisterReceiver(screenStateReceiver)
         }
 
@@ -270,8 +273,9 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
         }
 
         private fun onVideoVisibleChanged(visible: Boolean) {
+            val active = visible && isScreenOn
             try {
-                if (visible) {
+                if (active) {
                     if (!player.isPlaying) player.start()
                 } else {
                     if (player.isPlaying) player.pause()
@@ -279,6 +283,8 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             } catch (e: IllegalStateException) {
                 LogUtils.e(LOG_TAG, "Failed to change player state", e)
             }
+            // Avoid 60fps GL redraws while the wallpaper is hidden or the screen is off.
+            renderer?.setRenderingActive(active)
         }
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
@@ -338,7 +344,11 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             appliedImageUri = uri.toString()
             appliedVideoUri = null
 
-            renderer?.imageRenderer?.setBitmap(prevBitmap)
+            // The current texture already holds prevBitmap; re-uploading it
+            // would copy the whole bitmap to the GPU again on every transition.
+            if (currentBitmap == null) {
+                renderer?.imageRenderer?.setBitmap(prevBitmap)
+            }
             renderer?.imageRenderer?.setBitmap(nextBitmap!!, isNext = true)
 
             renderer?.imageRenderer?.startTransition()
@@ -418,8 +428,35 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             }
         }
 
+        // GL objects must be deleted on the thread holding the current EGL
+        // context; calling glDelete* from the main thread is a no-op and leaks
+        // textures/programs/buffers until the context itself is destroyed.
+        private fun destroyRendererOnGlThread() {
+            val r = renderer ?: return
+            val view = surfaceView
+            if (view == null) {
+                r.destroy()
+                return
+            }
+            val latch = CountDownLatch(1)
+            view.queueEvent {
+                try {
+                    r.destroy()
+                } finally {
+                    latch.countDown()
+                }
+            }
+            try {
+                if (!latch.await(1, TimeUnit.SECONDS)) {
+                    LogUtils.w(LOG_TAG, "Timed out waiting for GL renderer destroy")
+                }
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+
         private fun destroySurfaceView() {
-            renderer?.destroy()
+            destroyRendererOnGlThread()
             surfaceView?.detach()
             surfaceView = null
             renderer = null
@@ -454,6 +491,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
 
             renderer!!.videoRenderer.setSourcePlayer(player)
             renderer!!.updateWallpaperType(WallpaperType.VIDEO)
+            renderer!!.setRenderingActive(isVisible && isScreenOn)
 
             updateVideoInfo(uri)
 

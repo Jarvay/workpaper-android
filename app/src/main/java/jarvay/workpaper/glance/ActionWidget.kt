@@ -77,7 +77,12 @@ class ActionWidget @Inject constructor() : GlanceAppWidget() {
             val type = nextWallpaper!!.wallpaper.type
             grantUri(context, contentUri)
             var bitmap = when (type) {
-                WallpaperType.IMAGE -> bitmapFromContentUri(contentUri.toUri(), context)
+                WallpaperType.IMAGE -> bitmapFromContentUri(
+                    contentUri = contentUri.toUri(),
+                    context = context,
+                    maxWidth = 256,
+                    maxHeight = 256
+                )
                 WallpaperType.VIDEO -> coverBitmapFromContentUri(contentUri.toUri(), context)
             }
 

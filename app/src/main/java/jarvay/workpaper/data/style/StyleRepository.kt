@@ -10,7 +10,7 @@ class StyleRepository @Inject constructor(
 ) {
     val allStyles = styleDao.findAllFlow()
 
-    fun findById(id: Long): Style? {
+    suspend fun findById(id: Long): Style? {
         return styleDao.findById(id)
     }
 
@@ -29,7 +29,7 @@ class StyleRepository @Inject constructor(
         styleDao.delete(item)
     }
 
-    fun exists(name: String): Boolean {
+    suspend fun exists(name: String): Boolean {
         return styleDao.exists(name)
     }
 }

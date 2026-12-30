@@ -51,7 +51,10 @@ class GLVideoWallpaperRenderer : GLWallpaperRenderer(), GLSurfaceView.Renderer {
     private var maxYOffset = 0f
 
     // Fix bug like https://stackoverflow.com/questions/14185661/surfacetexture-onframeavailablelistener-stops-being-called
+    @Volatile
     private var updatedFrame: Long = 0
+
+    @Volatile
     private var renderedFrame: Long = 0
 
     init {
@@ -328,7 +331,7 @@ class GLVideoWallpaperRenderer : GLWallpaperRenderer(), GLSurfaceView.Renderer {
     fun onDestroy() {
         surfaceTexture?.release()
         surfaceTexture = null
-        GLES20.glDeleteProgram(program)
+        deleteProgram()
         GLES20.glDeleteBuffers(buffers.size, buffers, 0)
         GLES20.glDeleteTextures(textures.size, textures, 0)
     }

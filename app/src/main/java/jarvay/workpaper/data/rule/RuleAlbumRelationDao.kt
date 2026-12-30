@@ -17,8 +17,8 @@ interface RuleAlbumRelationDao {
     suspend fun delete(item: RuleAlbumRelation)
 
     @Query("SELECT EXISTS (SELECT * FROM rule_album_relations WHERE albumId = :albumId )")
-    fun exists(albumId: Long): Boolean
+    suspend fun exists(albumId: Long): Boolean
 
     @Query("DELETE FROM rule_album_relations WHERE ruleId = :ruleId")
-    fun deleteByRuleId(ruleId: Long)
+    suspend fun deleteByRuleId(ruleId: Long)
 }

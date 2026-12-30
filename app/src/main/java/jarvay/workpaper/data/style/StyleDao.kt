@@ -24,7 +24,7 @@ interface StyleDao {
         SELECT * FROM styles WHERE id = :id
         """
     )
-    fun findById(id: Long): Style?
+    suspend fun findById(id: Long): Style?
 
     @Insert
     suspend fun insert(item: Style): Long
@@ -36,5 +36,5 @@ interface StyleDao {
     suspend fun delete(item: Style)
 
     @Query("SELECT EXISTS (SELECT * FROM styles WHERE name=:name )")
-    fun exists(name: String): Boolean
+    suspend fun exists(name: String): Boolean
 }

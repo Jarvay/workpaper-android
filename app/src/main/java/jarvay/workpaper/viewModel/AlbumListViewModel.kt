@@ -66,15 +66,15 @@ class AlbumListViewModel @Inject constructor(
         }
     }
 
-    fun isUsing(albumId: Long): Boolean {
+    suspend fun isUsing(albumId: Long): Boolean {
         return ruleRepository.isAlbumUsing(albumId)
     }
 
-    fun existsByName(name: String): Boolean {
+    suspend fun existsByName(name: String): Boolean {
         return repository.existsByName(name)
     }
 
-    fun exists(name: String, albumId: Long): Boolean {
+    suspend fun exists(name: String, albumId: Long): Boolean {
         return repository.exists(name, albumId)
     }
 }

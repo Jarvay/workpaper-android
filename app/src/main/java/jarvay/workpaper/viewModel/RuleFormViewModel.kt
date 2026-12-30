@@ -9,8 +9,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import jarvay.workpaper.Workpaper
 import jarvay.workpaper.data.rule.Rule
 import jarvay.workpaper.data.rule.RuleRepository
+import jarvay.workpaper.data.rule.RuleWithRelation
 import jarvay.workpaper.data.style.StyleRepository
 import jarvay.workpaper.others.STATE_IN_STATED
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -21,13 +25,22 @@ class RuleFormViewModel @AssistedInject constructor(
     @Assisted private val ruleId: Long?,
     val workpaper: Workpaper,
 ) : ViewModel() {
-    val ruleWithRelation = if (ruleId != null) repository.findRuleById(ruleId) else null
+    private val mutableRuleWithRelation = MutableStateFlow<RuleWithRelation?>(null)
+    val ruleWithRelation: StateFlow<RuleWithRelation?> = mutableRuleWithRelation
 
     val styles = styleRepository.allStyles.stateIn(
         viewModelScope,
         STATE_IN_STATED,
         emptyList()
     )
+
+    init {
+        if (ruleId != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                mutableRuleWithRelation.value = repository.findRuleById(ruleId)
+            }
+        }
+    }
 
     fun insert(item: Rule) {
         viewModelScope.launch {
@@ -41,7 +54,7 @@ class RuleFormViewModel @AssistedInject constructor(
         }
     }
 
-    fun exists(startHour: Int, startMinute: Int, days: List<Int>, ruleId: Long? = null): Boolean {
+    suspend fun exists(startHour: Int, startMinute: Int, days: List<Int>, ruleId: Long? = null): Boolean {
         return repository.exists(startHour, startMinute, days, ruleId)
     }
 

@@ -11,6 +11,7 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.hardware.HardwareBuffer
+import android.media.Image
 import android.media.ImageReader
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -19,6 +20,7 @@ import androidx.annotation.IntRange
 import androidx.annotation.RequiresApi
 import com.blankj.utilcode.util.LogUtils
 import jarvay.workpaper.JNIWrapper
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -55,23 +57,75 @@ fun Bitmap.centerCrop(targetWidth: Int, targetHeight: Int): Bitmap {
 
 fun coverBitmapFromContentUri(contentUri: Uri, context: Context): Bitmap? {
     val retriever = MediaMetadataRetriever()
-    retriever.setDataSource(context, contentUri)
-    return retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    return try {
+        retriever.setDataSource(context, contentUri)
+        retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    } finally {
+        retriever.release()
+    }
+}
+
+private fun calculateInSampleSize(
+    srcWidth: Int,
+    srcHeight: Int,
+    maxWidth: Int,
+    maxHeight: Int
+): Int {
+    if (srcWidth <= 0 || srcHeight <= 0 || maxWidth <= 0 || maxHeight <= 0) return 1
+    var sampleSize = 1
+    while (srcWidth / sampleSize > maxWidth || srcHeight / sampleSize > maxHeight) {
+        if (sampleSize >= 64) break
+        sampleSize *= 2
+    }
+    return sampleSize
+}
+
+/**
+ * Samples the image so the decoded result is at least the requested pixel
+ * size (ratio-based instead of a power-of-two multiple), so the subsequent
+ * scaleFixedRatio only performs a tiny scale and quality is preserved.
+ * Uses reflection because SampledDecoder is not present in every compile SDK.
+ */
+private fun applyExactSampleSize(
+    decoder: Any,
+    srcWidth: Int,
+    srcHeight: Int,
+    maxWidth: Int,
+    maxHeight: Int
+) {
+    val sampleWidth = ceil(srcWidth.toDouble() / maxWidth).toInt()
+    val sampleHeight = ceil(srcHeight.toDouble() / maxHeight).toInt()
+    val sampleSize = maxOf(sampleWidth, sampleHeight).coerceAtLeast(1)
+    runCatching {
+        decoder.javaClass
+            .getMethod("setSampleSize", Int::class.javaPrimitiveType)
+            .invoke(decoder, sampleSize)
+    }
 }
 
 fun bitmapFromContentUri(
     contentUri: Uri,
     context: Context,
-    options: BitmapFactory.Options = BitmapFactory.Options()
+    options: BitmapFactory.Options = BitmapFactory.Options(),
+    maxWidth: Int = 0,
+    maxHeight: Int = 0
 ): Bitmap? {
     fun fromStream(): Bitmap? {
         return try {
-            context.contentResolver.openInputStream(contentUri)
-                ?.use { inputStream ->
-                    BitmapFactory.decodeStream(inputStream, null, options.apply {
-                        inMutable = true
-                    })
-                }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(contentUri)?.use { inputStream ->
+                BitmapFactory.decodeStream(inputStream, null, bounds)
+            }
+            context.contentResolver.openInputStream(contentUri)?.use { inputStream ->
+                BitmapFactory.decodeStream(inputStream, null, options.apply {
+                    if (maxWidth > 0 && maxHeight > 0) {
+                        inSampleSize = calculateInSampleSize(
+                            bounds.outWidth, bounds.outHeight, maxWidth, maxHeight
+                        )
+                    }
+                    inMutable = true
+                })
+            }
         } catch (e: Exception) {
             LogUtils.w("bitmapFromContentUri", "Load bitmap failed", e.toString())
             e.printStackTrace()
@@ -83,8 +137,15 @@ fun bitmapFromContentUri(
         try {
             val source =
                 ImageDecoder.createSource(context.contentResolver, contentUri)
-            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.isMutableRequired = true
+                if (maxWidth > 0 && maxHeight > 0 &&
+                    info.size.width > maxWidth && info.size.height > maxHeight
+                ) {
+                    applyExactSampleSize(
+                        decoder, info.size.width, info.size.height, maxWidth, maxHeight
+                    )
+                }
             }
         } catch (_: Exception) {
             fromStream()
@@ -113,45 +174,58 @@ fun Bitmap.blur(@IntRange(1, 25) radius: Int): Bitmap {
 
 @RequiresApi(Build.VERSION_CODES.S)
 private fun Bitmap.blurHardwareBuffer(radius: Int): Bitmap {
-    val imageReader = ImageReader.newInstance(
-        width, height,
-        PixelFormat.RGBA_8888, 2,
-        HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
-    )
-
-    val renderNode = RenderNode("BlurEffect")
-    val hardwareRenderer = HardwareRenderer()
-
-    hardwareRenderer.setSurface(imageReader.surface)
-    hardwareRenderer.setContentRoot(renderNode)
-    renderNode.setPosition(0, 0, imageReader.width, imageReader.height)
-
-    val blurRenderEffect = RenderEffect.createBlurEffect(
-        radius.toFloat(), radius.toFloat(),
-        Shader.TileMode.MIRROR
-    )
-    renderNode.setRenderEffect(blurRenderEffect)
-
-    val renderCanvas = renderNode.beginRecording()
-    renderCanvas.drawBitmap(this, 0f, 0f, null)
-    renderNode.endRecording()
-
-    hardwareRenderer.createRenderRequest()
-        .setWaitForPresent(true)
-        .syncAndDraw()
-
-    val image = imageReader.acquireNextImage()
-        ?: throw RuntimeException("Blur failed: ImageReader.acquireNextImage() returned null")
-    val hardwareBuffer =
-        image.hardwareBuffer ?: throw RuntimeException("Blur failed: Image.hardwareBuffer is null")
+    var imageReader: ImageReader? = null
+    var hardwareRenderer: HardwareRenderer? = null
+    var renderNode: RenderNode? = null
+    var image: Image? = null
+    var hardwareBitmap: Bitmap? = null
 
     try {
-        val hardwareBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, null)
+        imageReader = ImageReader.newInstance(
+            width, height,
+            PixelFormat.RGBA_8888, 2,
+            HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
+        )
+
+        renderNode = RenderNode("BlurEffect")
+        hardwareRenderer = HardwareRenderer()
+
+        hardwareRenderer.setSurface(imageReader.surface)
+        hardwareRenderer.setContentRoot(renderNode)
+        renderNode.setPosition(0, 0, imageReader.width, imageReader.height)
+
+        renderNode.setRenderEffect(
+            RenderEffect.createBlurEffect(
+                radius.toFloat(), radius.toFloat(),
+                Shader.TileMode.MIRROR
+            )
+        )
+
+        val renderCanvas = renderNode.beginRecording()
+        renderCanvas.drawBitmap(this, 0f, 0f, null)
+        renderNode.endRecording()
+
+        hardwareRenderer.createRenderRequest()
+            .setWaitForPresent(true)
+            .syncAndDraw()
+
+        image = imageReader.acquireNextImage()
+            ?: throw RuntimeException("Blur failed: ImageReader.acquireNextImage() returned null")
+        val hardwareBuffer =
+            image.hardwareBuffer ?: throw RuntimeException("Blur failed: Image.hardwareBuffer is null")
+
+        hardwareBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, null)
             ?: throw RuntimeException("Blur failed: Bitmap.wrapHardwareBuffer() returned null")
         return hardwareBitmap.copy(Bitmap.Config.ARGB_8888, true)
     } finally {
-        image.close()
-        imageReader.close()
+        hardwareBitmap?.recycle()
+        renderNode?.setRenderEffect(null)
+        hardwareRenderer?.setContentRoot(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            hardwareRenderer?.destroy()
+        }
+        image?.close()
+        imageReader?.close()
     }
 }
 

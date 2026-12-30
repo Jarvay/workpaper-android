@@ -137,114 +137,117 @@ impl Bitmap {
 
     /// Applies blur effect to the bitmap
     pub fn blur(&self, radius: u8) -> Bitmap {
+        self.clone().blur_in_place(radius)
+    }
+
+    /// Applies blur in place to avoid an extra full-image clone.
+    /// Two H+V iterations approximate a Gaussian blur; a single pass would
+    /// produce a weaker, boxier blur, so two iterations are kept to match the
+    /// original effect.
+    pub fn blur_in_place(mut self, radius: u8) -> Bitmap {
         let radius = radius.min(25) as usize;
-        if radius == 0 {
-            return self.clone();
+        if radius == 0 || self.width == 0 || self.height == 0 {
+            return self;
         }
-        
+
         let width = self.width as usize;
         let height = self.height as usize;
-        let mut pixels = self.pixels.clone();
-        
-        Self::box_blur_horizontal(&mut pixels, width, height, radius);
-        Self::box_blur_vertical(&mut pixels, width, height, radius);
-        
-        Self::box_blur_horizontal(&mut pixels, width, height, radius);
-        Self::box_blur_vertical(&mut pixels, width, height, radius);
 
-        Bitmap {
-            width: self.width,
-            height: self.height,
-            pixels,
-        }
+        Self::box_blur_horizontal(&mut self.pixels, width, height, radius);
+        Self::box_blur_vertical(&mut self.pixels, width, height, radius);
+        Self::box_blur_horizontal(&mut self.pixels, width, height, radius);
+        Self::box_blur_vertical(&mut self.pixels, width, height, radius);
+
+        self
     }
-    
+
     fn box_blur_horizontal(pixels: &mut [u8], width: usize, height: usize, radius: usize) {
+        if width == 0 || height == 0 {
+            return;
+        }
         let channels = 4;
-        let mut temp = vec![0f32; width * channels];
-        
+        let mut temp = vec![0u8; width * channels];
+        let initial_radius = radius.min(width - 1);
+
         for y in 0..height {
             let row_start = y * width * channels;
-            
+
             for c in 0..channels {
-                let mut sum = 0f32;
-                let mut count = 0;
-                
-                for x in 0..=radius {
-                    sum += pixels[row_start + x * channels + c] as f32;
+                let mut sum: u32 = 0;
+                let mut count: u32 = 0;
+
+                for x in 0..=initial_radius {
+                    sum += pixels[row_start + x * channels + c] as u32;
                     count += 1;
                 }
-                
-                temp[c] = sum / count as f32;
-                
+
+                temp[c] = (sum / count) as u8;
+
                 for x in 1..width {
                     let right = x + radius;
 
-                    if x >= radius + 1 {
+                    if x > radius {
                         let left = x - radius - 1;
-                        sum -= pixels[row_start + left * channels + c] as f32;
+                        sum -= pixels[row_start + left * channels + c] as u32;
                         count -= 1;
                     }
                     if right < width {
-                        sum += pixels[row_start + right * channels + c] as f32;
+                        sum += pixels[row_start + right * channels + c] as u32;
                         count += 1;
                     }
 
-                    temp[x * channels + c] = sum / count as f32;
+                    temp[x * channels + c] = (sum / count) as u8;
                 }
             }
-            
-            for x in 0..width {
-                let src = x * channels;
-                let dst = row_start + x * channels;
-                pixels[dst] = temp[src].clamp(0.0, 255.0) as u8;
-                pixels[dst + 1] = temp[src + 1].clamp(0.0, 255.0) as u8;
-                pixels[dst + 2] = temp[src + 2].clamp(0.0, 255.0) as u8;
-                pixels[dst + 3] = temp[src + 3].clamp(0.0, 255.0) as u8;
-            }
+
+            pixels[row_start..row_start + width * channels].copy_from_slice(&temp);
         }
     }
-    
+
     fn box_blur_vertical(pixels: &mut [u8], width: usize, height: usize, radius: usize) {
+        if width == 0 || height == 0 {
+            return;
+        }
         let channels = 4;
-        let mut temp = vec![0f32; height * channels];
-        
+        let mut temp = vec![0u8; height * channels];
+        let initial_radius = radius.min(height - 1);
+
         for x in 0..width {
             for c in 0..channels {
-                let mut sum = 0f32;
-                let mut count = 0;
-                
-                for y in 0..=radius {
-                    sum += pixels[y * width * channels + x * channels + c] as f32;
+                let mut sum: u32 = 0;
+                let mut count: u32 = 0;
+
+                for y in 0..=initial_radius {
+                    sum += pixels[y * width * channels + x * channels + c] as u32;
                     count += 1;
                 }
-                
-                temp[c] = sum / count as f32;
-                
+
+                temp[c] = (sum / count) as u8;
+
                 for y in 1..height {
                     let bottom = y + radius;
 
-                    if y >= radius + 1 {
+                    if y > radius {
                         let top = y - radius - 1;
-                        sum -= pixels[top * width * channels + x * channels + c] as f32;
+                        sum -= pixels[top * width * channels + x * channels + c] as u32;
                         count -= 1;
                     }
                     if bottom < height {
-                        sum += pixels[bottom * width * channels + x * channels + c] as f32;
+                        sum += pixels[bottom * width * channels + x * channels + c] as u32;
                         count += 1;
                     }
 
-                    temp[y * channels + c] = sum / count as f32;
+                    temp[y * channels + c] = (sum / count) as u8;
                 }
             }
-            
+
             for y in 0..height {
                 let src = y * channels;
                 let dst = y * width * channels + x * channels;
-                pixels[dst] = temp[src].clamp(0.0, 255.0) as u8;
-                pixels[dst + 1] = temp[src + 1].clamp(0.0, 255.0) as u8;
-                pixels[dst + 2] = temp[src + 2].clamp(0.0, 255.0) as u8;
-                pixels[dst + 3] = temp[src + 3].clamp(0.0, 255.0) as u8;
+                pixels[dst] = temp[src];
+                pixels[dst + 1] = temp[src + 1];
+                pixels[dst + 2] = temp[src + 2];
+                pixels[dst + 3] = temp[src + 3];
             }
         }
     }
@@ -252,13 +255,15 @@ impl Bitmap {
     /// Adds noise to the bitmap (Photoshop-style)
     /// Default: Monochrome noise with Gaussian distribution
     pub fn noise(&self, percent: u8) -> Bitmap {
+        self.clone().noise_in_place(percent)
+    }
+
+    pub fn noise_in_place(mut self, percent: u8) -> Bitmap {
         let percent = percent.min(100);
         let intensity = (percent as f32 / 100.0) * 255.0;
-        
+
         let mut rng = rand::thread_rng();
         let normal = Normal::new(0.0, intensity / 3.0).unwrap();
-        
-        let mut new_pixels = self.pixels.clone();
 
         for i in (0..self.pixels.len()).step_by(4) {
             let r = self.pixels[i] as f32;
@@ -267,33 +272,30 @@ impl Bitmap {
 
             let noise = normal.sample(&mut rng);
 
-            new_pixels[i] = (r + noise).clamp(0.0, 255.0) as u8;
-            new_pixels[i + 1] = (g + noise).clamp(0.0, 255.0) as u8;
-            new_pixels[i + 2] = (b + noise).clamp(0.0, 255.0) as u8;
+            self.pixels[i] = (r + noise).clamp(0.0, 255.0) as u8;
+            self.pixels[i + 1] = (g + noise).clamp(0.0, 255.0) as u8;
+            self.pixels[i + 2] = (b + noise).clamp(0.0, 255.0) as u8;
         }
 
-        Bitmap {
-            width: self.width,
-            height: self.height,
-            pixels: new_pixels,
-        }
+        self
     }
 
     /// Applies brightness, contrast, and saturation effects
     /// Parameters: brightness (-50 to 50), contrast (-50 to 50), saturation (-50 to 50)
     pub fn effect(&self, brightness: i32, contrast: i32, saturation: i32) -> Bitmap {
+        self.clone().effect_in_place(brightness, contrast, saturation)
+    }
+
+    pub fn effect_in_place(mut self, brightness: i32, contrast: i32, saturation: i32) -> Bitmap {
         let lum = brightness as f32 * 2.0 * 0.3 * 255.0 * 0.01;
         let scale = (contrast + 100) as f32 / 100.0;
         let offset = 0.5 * (1.0 - scale);
         let sat = saturation as f32 / 50.0 * 0.3 + 1.0;
 
-        let mut new_pixels = self.pixels.clone();
-
         for i in (0..self.pixels.len()).step_by(4) {
             let mut r = self.pixels[i] as f32;
             let mut g = self.pixels[i + 1] as f32;
             let mut b = self.pixels[i + 2] as f32;
-            let _a = self.pixels[i + 3];
 
             r = r * scale + lum + offset * 255.0;
             g = g * scale + lum + offset * 255.0;
@@ -304,16 +306,12 @@ impl Bitmap {
             g = gray + (g - gray) * sat;
             b = gray + (b - gray) * sat;
 
-            new_pixels[i] = r.clamp(0.0, 255.0) as u8;
-            new_pixels[i + 1] = g.clamp(0.0, 255.0) as u8;
-            new_pixels[i + 2] = b.clamp(0.0, 255.0) as u8;
+            self.pixels[i] = r.clamp(0.0, 255.0) as u8;
+            self.pixels[i + 1] = g.clamp(0.0, 255.0) as u8;
+            self.pixels[i + 2] = b.clamp(0.0, 255.0) as u8;
         }
 
-        Bitmap {
-            width: self.width,
-            height: self.height,
-            pixels: new_pixels,
-        }
+        self
     }
 
     /// Sets alpha value for the entire bitmap
@@ -334,7 +332,7 @@ impl Bitmap {
     /// Resizes the bitmap to new dimensions
     fn resize(&self, new_width: u32, new_height: u32) -> Bitmap {
         let img = self.to_rgba_image();
-        let resized_img = image::imageops::resize(&img, new_width, new_height, image::imageops::Lanczos3);
+        let resized_img = image::imageops::resize(&img, new_width, new_height, image::imageops::Triangle);
         Bitmap::from_rgba_image(&resized_img)
     }
 
@@ -353,5 +351,19 @@ impl Clone for Bitmap {
             height: self.height,
             pixels: self.pixels.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bitmap;
+
+    #[test]
+    fn blur_radius_larger_than_dimensions_does_not_panic() {
+        let pixels = vec![128u8; 3 * 2 * 4];
+        let blurred = Bitmap::new(3, 2, pixels).blur(25);
+        assert_eq!((blurred.width, blurred.height), (3, 2));
+        assert_eq!(blurred.pixels.len(), 3 * 2 * 4);
+        assert!(blurred.pixels.iter().all(|&p| p == 128));
     }
 }

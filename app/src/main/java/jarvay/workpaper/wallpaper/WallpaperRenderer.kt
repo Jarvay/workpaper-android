@@ -21,6 +21,7 @@ class WallpaperRenderer @OptIn(UnstableApi::class) constructor
 
     val surfaceSize = MutableStateFlow(Size(0, 0))
     private var scale = 1.0f
+    private var renderingActive = true
 
     override fun onSurfaceCreated(gl10: GL10, p1: EGLConfig) {
         imageRenderer.onSurfaceCreated(gl10, p1)
@@ -55,9 +56,19 @@ class WallpaperRenderer @OptIn(UnstableApi::class) constructor
 
     fun updateWallpaperType(type: WallpaperType) {
         wallpaperType = type
-        surfaceView.renderMode = when (type) {
-            WallpaperType.IMAGE -> GLSurfaceView.RENDERMODE_WHEN_DIRTY
-            WallpaperType.VIDEO -> GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        updateRenderMode()
+    }
+
+    fun setRenderingActive(active: Boolean) {
+        renderingActive = active
+        updateRenderMode()
+    }
+
+    private fun updateRenderMode() {
+        surfaceView.renderMode = if (wallpaperType == WallpaperType.VIDEO && renderingActive) {
+            GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        } else {
+            GLSurfaceView.RENDERMODE_WHEN_DIRTY
         }
     }
 

@@ -20,7 +20,6 @@ import jarvay.workpaper.Workpaper
 import jarvay.workpaper.receiver.GenWallpaperReceiver
 import jarvay.workpaper.receiver.WallpaperReceiver
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -60,7 +59,7 @@ class NotificationHelper @Inject constructor(
     }
 
     @SuppressLint("SimpleDateFormat")
-    fun titleAndText(): Pair<String, String> {
+    suspend fun titleAndText(): Pair<String, String> {
         fun format(calendar: Calendar): String {
             val format =
                 if (isToday(calendar)) SimpleDateFormat("HH:mm") else SimpleDateFormat("E HH:mm")
@@ -81,9 +80,7 @@ class NotificationHelper @Inject constructor(
 
         var title: String
 
-        val changeByTiming = runBlocking {
-            workpaper.currentRuleWithRelation.first()?.rule?.changeByTiming
-        }
+        val changeByTiming = workpaper.currentRuleWithRelation.first()?.rule?.changeByTiming
         if (changeByTiming == true) {
             title = context.getString(
                 R.string.notify_will_change_at_about,
@@ -104,7 +101,12 @@ class NotificationHelper @Inject constructor(
     }
 
     fun createPictures(contentUri: String): Pair<Bitmap, Bitmap>? {
-        var bitmap = bitmapFromContentUri(contentUri = contentUri.toUri(), context) ?: return null
+        var bitmap = bitmapFromContentUri(
+            contentUri = contentUri.toUri(),
+            context = context,
+            maxWidth = 576,
+            maxHeight = 576
+        ) ?: return null
 
         val backgroundHeight = 288
         val backgroundSize = Size(backgroundHeight * 2, backgroundHeight)

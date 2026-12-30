@@ -56,10 +56,14 @@ class WallpaperWorker @AssistedInject constructor(
         if (lastWallpaper == wallpaper.contentUri && !settings.useLiveWallpaper) return false
 
         val wallpaperUri = wallpaper.contentUri.toUri()
-
-        var bitmap = bitmapFromContentUri(wallpaperUri, applicationContext)
-
         val wallpaperSize = getWallpaperSize()
+
+        var bitmap = bitmapFromContentUri(
+            wallpaperUri,
+            applicationContext,
+            maxWidth = wallpaperSize.width,
+            maxHeight = wallpaperSize.height
+        )
 
         bitmap?.let {
             bitmap = it.scaleFixedRatio(

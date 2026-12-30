@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 interface RuleDao {
     @Transaction
     @Query("SELECT * FROM rules")
-    fun findAll(): List<RuleWithRelation>
+    suspend fun findAll(): List<RuleWithRelation>
 
     @Transaction
     @Query("SELECT * FROM rules")
@@ -24,7 +24,7 @@ interface RuleDao {
 
     @Transaction
     @Query("SELECT * FROM rules WHERE id= :id ")
-    fun findById(id: Long): RuleWithRelation?
+    suspend fun findById(id: Long): RuleWithRelation?
 
     @Transaction
     @Query("SELECT * FROM rules WHERE id= :id ")
@@ -41,5 +41,5 @@ interface RuleDao {
 
     @Transaction
     @Query("SELECT * FROM rules")
-    fun test(): List<RuleWithRelation>
+    suspend fun test(): List<RuleWithRelation>
 }

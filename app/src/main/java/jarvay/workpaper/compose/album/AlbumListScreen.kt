@@ -17,8 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -49,6 +51,7 @@ fun AlbumListScreen(
     viewModel: AlbumListViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val mainActivityViewModel = LocalMainActivityModel.current
     val simpleSnackbar = LocalSimpleSnackbar.current
@@ -128,12 +131,14 @@ fun AlbumListScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (viewModel.isUsing(it.album.albumId)) {
-                                            simpleSnackbar.show(R.string.album_is_using_tips)
-                                        } else {
-                                            deleteDialogShow = true
+                                        scope.launch {
+                                            if (viewModel.isUsing(it.album.albumId)) {
+                                                simpleSnackbar.show(R.string.album_is_using_tips)
+                                            } else {
+                                                deleteDialogShow = true
+                                            }
+                                            itemMenuExpanded = false
                                         }
-                                        itemMenuExpanded = false
                                     }
                                     .padding(horizontal = 20.dp, vertical = 12.dp))
                         }

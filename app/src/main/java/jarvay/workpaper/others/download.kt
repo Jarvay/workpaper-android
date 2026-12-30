@@ -23,7 +23,10 @@ import kotlin.time.Duration.Companion.milliseconds
 private const val DOWNLOAD_TIMEOUT_SECONDS = 15L
 private const val DOWNLOAD_RETRY_COUNT = 3
 private const val DOWNLOAD_RETRY_DELAY_SECONDS = 5L
+private const val DOWNLOAD_BUFFER_SIZE = 8 * 1024
 private const val HTTP_CACHE_SIZE_BYTES = 50L * 1024 * 1024
+
+private class NonRetryableDownloadException(code: Int) : Exception("HTTP $code")
 
 private val downloadClient = OkHttpClient.Builder()
     .callTimeout(DOWNLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -48,13 +51,23 @@ private val WALLPAPER_RELATIVE_PATH =
 
 private val IMAGE_EXTENSIONS = listOf(".jpg", ".jpeg", ".png", ".webp", ".gif")
 
-private fun md5Hex(data: ByteArray): String {
-    val digest = MessageDigest.getInstance("MD5")
-    val bytes = digest.digest(data)
-    return bytes.joinToString("") { "%02x".format(it) }
+private val HEX_DIGITS = "0123456789abcdef".toCharArray()
+
+private fun toHex(bytes: ByteArray): String {
+    val chars = CharArray(bytes.size * 2)
+    for (i in bytes.indices) {
+        val value = bytes[i].toInt() and 0xFF
+        chars[i * 2] = HEX_DIGITS[value ushr 4]
+        chars[i * 2 + 1] = HEX_DIGITS[value and 0x0F]
+    }
+    return String(chars)
 }
 
-private fun urlHash(url: String): String = md5Hex(url.toByteArray())
+private fun md5Hex(data: ByteArray): String {
+    return toHex(MessageDigest.getInstance("MD5").digest(data))
+}
+
+private fun urlHash(url: String): String = md5Hex(url.toByteArray(Charsets.UTF_8))
 
 private fun getUrlImageExt(url: String): String? {
     val path = url.substringBefore("?")
@@ -97,6 +110,9 @@ suspend fun downloadImage(context: Context, url: String): Uri? {
             val uri = downloadImageInternal(context, url)
             if (uri != null) return uri
             LogUtils.w("downloadImage attempt ${attempt + 1} returned null, will retry")
+        } catch (e: NonRetryableDownloadException) {
+            LogUtils.e("downloadImage client error: $e, url: $url")
+            return null
         } catch (e: Exception) {
             LogUtils.e("downloadImage attempt ${attempt + 1} error: $e")
         }
@@ -113,10 +129,10 @@ private suspend fun downloadImageInternal(context: Context, url: String): Uri? =
         val urlExt = getUrlImageExt(url)
         val fileExt = urlExt ?: ".jpg"
         val isContentAddressed = urlExt != null
+        val contentUrlName = if (isContentAddressed) "${urlHash(url)}$fileExt" else null
 
-        if (isContentAddressed) {
-            val displayName = "${urlHash(url)}$fileExt"
-            findExistingUri(context, displayName)?.let {
+        if (contentUrlName != null) {
+            findExistingUri(context, contentUrlName)?.let {
                 LogUtils.d("downloadImage url cache hit: $it")
                 return@withContext it
             }
@@ -125,64 +141,97 @@ private suspend fun downloadImageInternal(context: Context, url: String): Uri? =
         val client = if (isContentAddressed) downloadClient else getCachedDownloadClient(context)
         val request = Request.Builder().url(url).build()
         client.newCall(request).execute().use { response ->
+            if (response.code in 400..499) {
+                throw NonRetryableDownloadException(response.code)
+            }
             if (!response.isSuccessful) return@use null
 
             val body = response.body ?: return@use null
-            val bodyBytes = body.bytes()
-            if (bodyBytes.isEmpty()) return@use null
-
-            val displayName = if (isContentAddressed) {
-                "${urlHash(url)}$fileExt"
-            } else {
-                "${md5Hex(bodyBytes)}$fileExt"
-            }
-
-            findExistingUri(context, displayName)?.let {
-                LogUtils.d("downloadImage content cache hit: $it")
-                return@use it
-            }
-
-            val mimeType = when (fileExt) {
-                ".jpg", ".jpeg" -> "image/jpeg"
-                ".png" -> "image/png"
-                ".webp" -> "image/webp"
-                ".gif" -> "image/gif"
-                else -> "image/jpeg"
-            }
-            val contentResolver = context.contentResolver
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, WALLPAPER_RELATIVE_PATH)
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+            val tempFile = File(context.cacheDir, "download_${System.nanoTime()}.tmp")
+            val digest = MessageDigest.getInstance("MD5")
+            var byteCount = 0L
+            try {
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            digest.update(buffer, 0, read)
+                            output.write(buffer, 0, read)
+                            byteCount += read
+                        }
+                    }
                 }
-                val uri = contentResolver.insert(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues
-                ) ?: return@use null
+                if (byteCount == 0L) return@use null
 
-                contentResolver.openOutputStream(uri)?.use { output ->
-                    output.write(bodyBytes)
-                } ?: return@use null
-
-                contentValues.clear()
-                contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                contentResolver.update(uri, contentValues, null, null)
-
-                LogUtils.d("downloadImage uri: $uri")
-                uri
-            } else {
-                val dir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                    "Workpaper/Wallpaper"
-                ).apply { mkdirs() }
-                val file = File(dir, displayName)
-                FileOutputStream(file).use { output ->
-                    output.write(bodyBytes)
+                val displayName = contentUrlName ?: "${toHex(digest.digest())}$fileExt"
+                findExistingUri(context, displayName)?.let {
+                    LogUtils.d("downloadImage content cache hit: $it")
+                    return@use it
                 }
-                LogUtils.d("downloadImage file: $file")
-                Uri.fromFile(file)
+
+                val mimeType = when (fileExt) {
+                    ".jpg", ".jpeg" -> "image/jpeg"
+                    ".png" -> "image/png"
+                    ".webp" -> "image/webp"
+                    ".gif" -> "image/gif"
+                    else -> "image/jpeg"
+                }
+                val contentResolver = context.contentResolver
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val contentValues = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, WALLPAPER_RELATIVE_PATH)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues
+                    ) ?: return@use null
+
+                    var completed = false
+                    try {
+                        contentResolver.openOutputStream(uri)?.use { output ->
+                            tempFile.inputStream().use { input ->
+                                input.copyTo(output, DOWNLOAD_BUFFER_SIZE)
+                            }
+                        } ?: return@use null
+
+                        contentValues.clear()
+                        contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        if (contentResolver.update(uri, contentValues, null, null) == 0) {
+                            return@use null
+                        }
+                        completed = true
+                        LogUtils.d("downloadImage uri: $uri")
+                        return@use uri
+                    } finally {
+                        if (!completed) {
+                            try {
+                                contentResolver.delete(uri, null, null)
+                            } catch (e: Exception) {
+                                LogUtils.w("downloadImage failed to clean pending uri: $uri", e)
+                            }
+                        }
+                    }
+                } else {
+                    val dir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "Workpaper/Wallpaper"
+                    ).apply { mkdirs() }
+                    val file = File(dir, displayName)
+                    tempFile.inputStream().use { input ->
+                        FileOutputStream(file).use { output ->
+                            input.copyTo(output, DOWNLOAD_BUFFER_SIZE)
+                        }
+                    }
+                    LogUtils.d("downloadImage file: $file")
+                    Uri.fromFile(file)
+                }
+            } finally {
+                tempFile.delete()
             }
         }
     }

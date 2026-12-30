@@ -418,31 +418,36 @@ class Workpaper @Inject constructor(
     }
 
     suspend fun handleBitmapStyle(bitmap: Bitmap): Bitmap {
-        var result = bitmap.copy(Bitmap.Config.ARGB_8888, true)
-
         val settings = settingsPreferencesRepository.settingsPreferencesFlow.first()
+        val ruleWithRelation = currentRuleWithRelation.first() ?: return bitmap
+        if (ruleWithRelation.rule.noStyle) return bitmap
 
         val defaultStyle = styleRepository.findById(settings.defaultStyleId)
-        val ruleWithRelation = currentRuleWithRelation.first() ?: return result
+        val style = ruleWithRelation.style ?: defaultStyle ?: return bitmap
 
-        if (!ruleWithRelation.rule.noStyle) {
-            val style = ruleWithRelation.style ?: defaultStyle
-            style?.let {
-                if (style.blurRadius > 0) {
-                    result = result.blur(style.blurRadius)
-                }
-                if (style.noisePercent > 0) {
-                    result = result.noise(style.noisePercent)
-                }
-                result = result.effect(
-                    brightness = style.brightness,
-                    contrast = style.contrast,
-                    saturation = style.saturation
-                )
-            }
+        val hasEffect = style.blurRadius > 0 || style.noisePercent > 0 ||
+                style.brightness != 50 || style.contrast != 50 || style.saturation != 50
+        if (!hasEffect) return bitmap
+
+        // JNI reads pixels without mutating the input; only copy when the bitmap
+        // cannot be read directly (e.g. immutable or hardware config).
+        var result = if (bitmap.config == Bitmap.Config.ARGB_8888 && bitmap.isMutable) {
+            bitmap
+        } else {
+            bitmap.copy(Bitmap.Config.ARGB_8888, true)
         }
 
-        return result
+        if (style.blurRadius > 0) {
+            result = result.blur(style.blurRadius)
+        }
+        if (style.noisePercent > 0) {
+            result = result.noise(style.noisePercent)
+        }
+        return result.effect(
+            brightness = style.brightness,
+            contrast = style.contrast,
+            saturation = style.saturation
+        )
     }
 
     private suspend fun nextIndex(currentIndex: Int): Int {

@@ -72,7 +72,6 @@ abstract class AppDatabase : RoomDatabase() {
 
         private fun getRoomDatabase(builder: Builder<AppDatabase>): AppDatabase {
             return builder
-                .allowMainThreadQueries()
                 .addMigrations(
                     Migration_1_2,
                     Migration_7_8,

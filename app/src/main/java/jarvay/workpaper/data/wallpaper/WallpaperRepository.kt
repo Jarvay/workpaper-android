@@ -38,7 +38,7 @@ class WallpaperRepository @Inject constructor(
         wallpaperDao.deleteByAlbumId(albumId)
     }
 
-    fun existsByContentUri(contentUri: String): Boolean {
+    suspend fun existsByContentUri(contentUri: String): Boolean {
         return wallpaperDao.existsByContentUri(contentUri)
     }
 }

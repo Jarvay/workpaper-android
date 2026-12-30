@@ -20,7 +20,7 @@ class RuleRepository @Inject constructor(
 
     val allRules = ruleDao.findAllFlow()
 
-    fun findRuleById(ruleId: Long): RuleWithRelation? {
+    suspend fun findRuleById(ruleId: Long): RuleWithRelation? {
         return ruleDao.findById(ruleId)
     }
 
@@ -28,7 +28,7 @@ class RuleRepository @Inject constructor(
         return ruleDao.findFlowById(ruleId)
     }
 
-    fun isAlbumUsing(albumId: Long) = ruleAlbumRelationDao.exists(albumId)
+    suspend fun isAlbumUsing(albumId: Long) = ruleAlbumRelationDao.exists(albumId)
 
     @WorkerThread
     suspend fun insert(item: Rule) {
@@ -72,7 +72,7 @@ class RuleRepository @Inject constructor(
         }
     }
 
-    fun exists(startHour: Int, startMinute: Int, days: List<Int>, ruleId: Long? = null): Boolean {
+    suspend fun exists(startHour: Int, startMinute: Int, days: List<Int>, ruleId: Long? = null): Boolean {
         return ruleDao.findAll().find {
             it.rule.days.any { d -> days.contains(d) }
                     && it.rule.startHour == startHour
