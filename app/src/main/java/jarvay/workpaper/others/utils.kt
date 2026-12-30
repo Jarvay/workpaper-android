@@ -2,6 +2,7 @@ package jarvay.workpaper.others
 
 import android.app.DownloadManager
 import android.app.DownloadManager.Request
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -23,8 +24,13 @@ import jarvay.workpaper.data.rule.Rule
 import jarvay.workpaper.data.rule.RuleWithRelation
 import jarvay.workpaper.data.rule.RuleWithRelationToSort
 import jarvay.workpaper.data.wallpaper.WallpaperType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.util.Calendar
 
 
@@ -125,6 +131,20 @@ fun getWallpaperSize(): Size {
     }
 }
 
+fun BroadcastReceiver.launchWithPendingResult(
+    dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    block: suspend CoroutineScope.() -> Unit
+) {
+    val pendingResult = goAsync()
+    CoroutineScope(SupervisorJob() + dispatcher).launch {
+        try {
+            block()
+        } finally {
+            pendingResult.finish()
+        }
+    }
+}
+
 fun runningPreferencesFlow(dataStore: DataStore<Preferences>): Flow<RunningPreferences> {
     return dataStore.data.map { preferences ->
         val lastIndex = preferences[RunningPreferencesKeys.LAST_INDEX] ?: -1
@@ -132,12 +152,14 @@ fun runningPreferencesFlow(dataStore: DataStore<Preferences>): Flow<RunningPrefe
         val running = preferences[RunningPreferencesKeys.RUNNING] ?: false
         val currentVideoContentUri =
             preferences[RunningPreferencesKeys.CURRENT_VIDEO_CONTENT_URI] ?: ""
+        val currentRuleId = preferences[RunningPreferencesKeys.CURRENT_RULE_ID] ?: -1L
 
         RunningPreferences(
             lastIndex = lastIndex,
             lastWallpaper = lastWallpaper,
             running = running,
-            currentVideoContentUri = currentVideoContentUri
+            currentVideoContentUri = currentVideoContentUri,
+            currentRuleId = currentRuleId
         )
     }
 }

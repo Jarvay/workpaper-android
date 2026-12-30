@@ -1,5 +1,7 @@
 package jarvay.workpaper.data
 
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
 import androidx.core.database.getLongOrNull
 import androidx.core.database.getStringOrNull
 import androidx.room.migration.Migration
@@ -8,30 +10,49 @@ import com.google.gson.Gson
 
 val Migration_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
-        db.execSQL(
-            """
-            CREATE TABLE `wallpapers` (`id` INTEGER NOT NULL, `albumId` INTEGER NOT NULL, `contentUri` TEXT NOT NULL,
-            PRIMARY KEY(`id`))
-        """.trimIndent()
-        )
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                """
+                CREATE TABLE `wallpapers` (`id` INTEGER NOT NULL, `albumId` INTEGER NOT NULL, `contentUri` TEXT NOT NULL,
+                PRIMARY KEY(`id`))
+            """.trimIndent()
+            )
 
-        val cursor = db.query("SELECT * FROM albums")
-        val gson = Gson()
+            val gson = Gson()
+            db.query("SELECT * FROM albums").use { cursor ->
+                val idIndex = cursor.getColumnIndex("id")
+                val urisIndex = cursor.getColumnIndex("wallpaperUris")
+                while (cursor.moveToNext()) {
+                    val albumId = if (idIndex >= 0) cursor.getLongOrNull(idIndex) else null
+                    val wallpaperUrisString =
+                        if (urisIndex >= 0) cursor.getStringOrNull(urisIndex) else null
+                    if (albumId == null || wallpaperUrisString.isNullOrBlank()) continue
 
-        val wallpapers: MutableList<String> = mutableListOf()
-        while (cursor.moveToNext()) {
-            val albumId = cursor.getLongOrNull(cursor.getColumnIndex("id"))
-            val wallpaperUrisString = cursor.getStringOrNull(cursor.getColumnIndex("wallpaperUris"))
-            val wallpaperUris =
-                gson.fromJson(wallpaperUrisString, Array<String>::class.java).toList()
-            wallpaperUris.forEach {
-                wallpapers.add("($albumId, '$it')")
+                    val wallpaperUris = try {
+                        gson.fromJson(wallpaperUrisString, Array<String>::class.java)?.toList()
+                    } catch (_: Exception) {
+                        null
+                    } ?: continue
+
+                    wallpaperUris.forEach { uri ->
+                        db.insert(
+                            "wallpapers",
+                            SQLiteDatabase.CONFLICT_NONE,
+                            ContentValues().apply {
+                                put("albumId", albumId)
+                                put("contentUri", uri)
+                            }
+                        )
+                    }
+                }
             }
-        }
-        val values = wallpapers.joinToString(separator = ",")
-        db.execSQL("INSERT INTO wallpapers(`albumId`, `contentUri`) VALUES $values;")
 
-        db.execSQL("ALTER TABLE albums DROP COLUMN wallpaperUris")
+            db.execSQL("ALTER TABLE albums DROP COLUMN wallpaperUris")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 }
 

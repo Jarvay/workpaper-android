@@ -19,10 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import javax.inject.Singleton
 
 @AndroidEntryPoint
-@Singleton
 class WorkpaperService @Inject constructor() : LifecycleService() {
     @Inject
     lateinit var ruleRepository: RuleRepository
@@ -91,7 +89,7 @@ class WorkpaperService @Inject constructor() : LifecycleService() {
             }
         }
 
-        return super.onStartCommand(intent, flags, startId)
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

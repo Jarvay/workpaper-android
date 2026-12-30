@@ -1,6 +1,7 @@
 package jarvay.workpaper.data.preferences
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import jarvay.workpaper.others.runningPreferencesFlow
@@ -18,5 +19,9 @@ class RunningPreferencesRepository @Inject constructor(
         dataStore.edit {
             it[key] = value
         }
+    }
+
+    suspend fun update(transform: (MutablePreferences) -> Unit) {
+        dataStore.edit(transform)
     }
 }

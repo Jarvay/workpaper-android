@@ -1,16 +1,16 @@
 package jarvay.workpaper
 
 import android.app.Application
-import android.content.Intent
-import android.content.IntentFilter
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.blankj.utilcode.util.LogUtils
 import dagger.hilt.android.HiltAndroidApp
 import jarvay.workpaper.data.preferences.RunningPreferencesRepository
 import jarvay.workpaper.data.preferences.SettingsPreferencesRepository
-import jarvay.workpaper.receiver.UnlockReceiver
-import kotlinx.coroutines.MainScope
+import jarvay.workpaper.others.LOG_TAG
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -30,6 +30,8 @@ class MainApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var workpaper: Workpaper
 
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -47,7 +49,7 @@ class MainApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
 
-        MainScope().launch {
+        applicationScope.launch {
             settingsPreferencesRepository.settingsPreferencesFlow.collect {
                 LogUtils.getConfig().apply {
                     isLog2FileSwitch = it.enableLog
@@ -57,19 +59,17 @@ class MainApplication : Application(), Configuration.Provider {
 
         initLogUtils()
 
-        val unlockReceiver = UnlockReceiver()
-        val unlockFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        registerReceiver(unlockReceiver, unlockFilter)
-
-        MainScope().launch {
+        applicationScope.launch {
             val runningPreferences = runningPreferencesRepository.runningPreferencesFlow.first()
-            val running = runningPreferences.running
-            if (running) {
-                workpaper.start()
+            if (runningPreferences.running) {
+                // On Android 12+, when the process is woken in the background by an
+                // alarm / unlock / Worker, startForegroundService may throw
+                // ForegroundServiceStartNotAllowedException; catch it to avoid a crash.
+                try {
+                    workpaper.start()
+                } catch (e: Exception) {
+                    LogUtils.e(LOG_TAG, "Auto-start workpaper failed", e)
+                }
             }
         }
     }

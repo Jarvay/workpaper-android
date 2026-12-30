@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +56,6 @@ import jarvay.workpaper.ui.theme.HOME_SCREEN_PAGER_PADDING_BOTTOM
 import jarvay.workpaper.ui.theme.HOME_SCREEN_PAGER_VERTICAL_PADDING
 import jarvay.workpaper.ui.theme.SCREEN_HORIZONTAL_PADDING
 import jarvay.workpaper.viewModel.RuleListViewModel
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -136,6 +136,7 @@ private fun RuleItem(
     onNavigate: (Route) -> Unit,
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val rule = ruleWithRelation.rule
     val albums = ruleWithRelation.albums
     val colorScheme = MiuixTheme.colorScheme
@@ -322,7 +323,7 @@ private fun RuleItem(
                             expanded = false
 
                             if (running) {
-                                MainScope().launch {
+                                coroutineScope.launch {
                                     viewModel.workpaper.restart()
                                 }
                             }

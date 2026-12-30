@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +58,6 @@ import jarvay.workpaper.receiver.RuleReceiver
 import jarvay.workpaper.ui.theme.FORM_ITEM_SPACE
 import jarvay.workpaper.viewModel.RuleFormViewModel
 import jarvay.workpaper.viewModel.WorkpaperViewModel
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -85,6 +85,7 @@ fun RuleForm(
     onSave: (Rule) -> Unit,
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     val scrollState = rememberScrollState()
 
@@ -149,7 +150,7 @@ fun RuleForm(
                 )
                 val currentRuleId = viewModel.workpaper.currentRuleId.value
                 if (runningPreferences?.running == true && currentRuleId == rule.ruleId) {
-                    MainScope().launch { viewModel.workpaper.restart() }
+                    coroutineScope.launch { viewModel.workpaper.restart() }
                     return@CustomIconButton
                 }
             }, enabled = saveEnable, imageVector = MiuixIcons.Ok)
@@ -274,19 +275,16 @@ fun RuleForm(
 
                 when (rule.wallpaperSource) {
                     WallpaperSource.WEB_API -> {
-                        val webApiOptions = WebWallpaperApi.entries.toMutableList().apply {
-                            if (BuildConfig.PEXELS_API_KEY.isEmpty()) {
-                                remove(WebWallpaperApi.PEXELS)
-                            }
-                        }.map { it.apiName }
+                        val availableApis = WebWallpaperApi.entries.filter {
+                            it != WebWallpaperApi.PEXELS || BuildConfig.PEXELS_API_KEY.isNotEmpty()
+                        }
                         DropdownPreference(
-                            items = webApiOptions,
-                            selectedIndex = WebWallpaperApi.entries.toTypedArray()
-                                .indexOfFirst { it == rule.webWallpaperApi }.coerceAtLeast(0),
+                            items = availableApis.map { it.apiName },
+                            selectedIndex = availableApis.indexOf(rule.webWallpaperApi)
+                                .coerceAtLeast(0),
                             title = stringResource(id = R.string.rule_web_wallpaper_api),
                             onSelectedIndexChange = { index ->
-                                rule =
-                                    rule.copy(webWallpaperApi = WebWallpaperApi.entries[index])
+                                rule = rule.copy(webWallpaperApi = availableApis[index])
                             })
                     }
 
@@ -345,12 +343,7 @@ fun RuleForm(
                     checked = rule.noStyle,
                     checkboxLocation = CheckboxLocation.End,
                     onCheckedChange = {
-                        rule = rule.copy(
-                            noStyle = it, styleId = if (it) rule.styleId else -1
-                        )
-                        if (it) {
-                            selectedStyle = null
-                        }
+                        rule = rule.copy(noStyle = it)
                     })
 
                 if (!rule.noStyle) {

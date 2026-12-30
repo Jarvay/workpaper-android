@@ -36,7 +36,6 @@ import jarvay.workpaper.compose.settings.SettingsScreen
 import jarvay.workpaper.compose.style.StyleListScreen
 import jarvay.workpaper.others.requestAlarmPermission
 import jarvay.workpaper.viewModel.HomeScreenViewModel
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
@@ -117,7 +116,7 @@ fun HomeScreen(
                                     alarmPermissionDialogShow = true
                                 })) {
 
-                                MainScope().launch {
+                                coroutineScope.launch {
                                     if (homeScreenViewModel.shouldBlockStartForWifi()) {
                                         wifiWarningDialogShow = true
                                         return@launch
@@ -127,7 +126,7 @@ fun HomeScreen(
                                 }
 
                             } else if (running) {
-                                MainScope().launch {
+                                coroutineScope.launch {
                                     homeScreenViewModel.stop()
                                 }
                             }

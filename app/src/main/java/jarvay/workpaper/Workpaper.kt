@@ -7,10 +7,19 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import jarvay.workpaper.data.album.AlbumWithWallpapers
 import jarvay.workpaper.data.preferences.RunningPreferencesKeys
 import jarvay.workpaper.data.preferences.RunningPreferencesRepository
 import jarvay.workpaper.data.preferences.SettingsPreferencesRepository
+import jarvay.workpaper.data.rule.Rule
 import jarvay.workpaper.data.rule.RuleRepository
 import jarvay.workpaper.data.rule.RuleWithRelation
 import jarvay.workpaper.data.rule.RuleWithRelationToSort
@@ -31,9 +40,11 @@ import jarvay.workpaper.receiver.UpdateActionWidgetReceiver
 import jarvay.workpaper.receiver.WallpaperReceiver
 import jarvay.workpaper.service.LiveWallpaperService
 import jarvay.workpaper.service.WorkpaperService
+import jarvay.workpaper.worker.WallpaperWorker
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +53,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
-import java.util.UUID
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -72,7 +83,7 @@ class Workpaper @Inject constructor(
     @Inject
     lateinit var styleRepository: StyleRepository
 
-    private val scope = MainScope()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val currentRuleId = MutableStateFlow<Long>(-1)
     val nextRuleId = MutableStateFlow<Long>(-1)
@@ -94,8 +105,6 @@ class Workpaper @Inject constructor(
 
     var wallpapers: List<Wallpaper> = emptyList()
 
-    var lastWallpaperWorkerId: UUID? = null
-
     val imageUri = MutableStateFlow<String?>(null)
     val videoUri = MutableStateFlow<String?>(null)
 
@@ -108,14 +117,19 @@ class Workpaper @Inject constructor(
     }
 
     suspend fun start() {
+        val settings = settingsPreferencesRepository.settingsPreferencesFlow.first()
         val i = Intent(context, WorkpaperService::class.java)
-        context.startService(i)
-
-        runningPreferencesRepository.apply {
-            update(RunningPreferencesKeys.RUNNING, true)
+        // Foreground only when notifications are enabled; otherwise plain
+        // startService avoids the FGS "did not start in time" crash.
+        if (settings.enableNotification) {
+            ContextCompat.startForegroundService(context, i)
+        } else {
+            context.startService(i)
         }
 
-        if (settingsPreferencesRepository.settingsPreferencesFlow.first().useLiveWallpaper) {
+        runningPreferencesRepository.update(RunningPreferencesKeys.RUNNING, true)
+
+        if (settings.useLiveWallpaper) {
             context.startActivity(
                 Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
                     WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(
@@ -134,12 +148,14 @@ class Workpaper @Inject constructor(
         videoUri.value = null
 
         cancelAllAlarm()
+        WorkManager.getInstance(context).cancelUniqueWork(WALLPAPER_CHANGE_WORK_NAME)
 
-        runningPreferencesRepository.apply {
-            update(RunningPreferencesKeys.LAST_INDEX, -1)
-            update(RunningPreferencesKeys.LAST_WALLPAPER, "")
-            update(RunningPreferencesKeys.CURRENT_VIDEO_CONTENT_URI, "")
-            update(RunningPreferencesKeys.RUNNING, false)
+        runningPreferencesRepository.update {
+            it[RunningPreferencesKeys.LAST_INDEX] = -1
+            it[RunningPreferencesKeys.LAST_WALLPAPER] = ""
+            it[RunningPreferencesKeys.CURRENT_VIDEO_CONTENT_URI] = ""
+            it[RunningPreferencesKeys.CURRENT_RULE_ID] = -1L
+            it[RunningPreferencesKeys.RUNNING] = false
         }
 
         nextWallpaper.value = null
@@ -148,6 +164,79 @@ class Workpaper @Inject constructor(
 
         val intent = Intent(context, WorkpaperService::class.java)
         context.stopService(intent)
+    }
+
+    suspend fun applyRule(ruleWithRelation: RuleWithRelation) {
+        currentRuleId.value = ruleWithRelation.rule.ruleId
+        wallpapers = ruleWithRelation.albums.fold<AlbumWithWallpapers, MutableList<Wallpaper>>(
+            mutableListOf()
+        ) { acc, album ->
+            acc.addAll(album.wallpapers.map { it })
+            acc
+        }.apply {
+            if (ruleWithRelation.rule.random) shuffle()
+        }
+        runningPreferencesRepository.update(
+            RunningPreferencesKeys.CURRENT_RULE_ID,
+            ruleWithRelation.rule.ruleId
+        )
+    }
+
+    suspend fun restoreCurrentRuleIfNeeded(): Boolean {
+        if (currentRuleId.value >= 0 && currentRuleWithRelation.first() != null) return true
+        val persistedRuleId =
+            runningPreferencesRepository.runningPreferencesFlow.first().currentRuleId
+        if (persistedRuleId < 0) return false
+
+        val ruleWithRelation = ruleRepository.findRuleById(persistedRuleId) ?: return false
+        applyRule(ruleWithRelation)
+
+        // currentRuleWithRelation is derived asynchronously via stateIn +
+        // flatMapLatest; reading it right after applyRule may still yield a stale
+        // null. Wait for it to settle so downstream (Worker/Receiver) does not
+        // mistake it for "no rule".
+        withTimeoutOrNull(FLOW_SETTLE_TIMEOUT_MS) {
+            currentRuleWithRelation.first { it != null }
+        }
+        return true
+    }
+
+    fun enqueueWallpaperChange() {
+        val request = OneTimeWorkRequestBuilder<WallpaperWorker>().build()
+        WorkManager.getInstance(context)
+            .beginUniqueWork(WALLPAPER_CHANGE_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+            .enqueue()
+    }
+
+    fun scheduleRepeatAlarm(rule: Rule) {
+        val interval = rule.interval.toLong() * 60L * 1000L
+        if (interval <= 0L) return
+
+        cancelAlarm(AlarmType.REPEAT)
+        val pendingIntent = getPendingIntent(AlarmType.REPEAT)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val triggerAt = SystemClock.elapsedRealtime() + interval
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAt,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAt,
+                    pendingIntent
+                )
+            }
+        } catch (e: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                triggerAt,
+                pendingIntent
+            )
+        }
     }
 
     private fun cancelAllAlarm() {
@@ -207,7 +296,8 @@ class Workpaper @Inject constructor(
     }
 
     fun setNextWallpaper(next: NextWallpaper) {
-        if (nextWallpaper.value?.wallpaper == next.wallpaper) return
+        val current = nextWallpaper.value
+        if (current?.wallpaper == next.wallpaper && current.isManual == next.isManual) return
         nextWallpaper.value = next
 
         val intent = Intent(context, UpdateActionWidgetReceiver::class.java)
@@ -230,7 +320,10 @@ class Workpaper @Inject constructor(
     private suspend fun generateNextAlbumWallpaper(
         startIndex: Int?, isManual: Boolean, ruleId: Long?
     ): NextWallpaper? {
-        val index = startIndex ?: nextWallpaper.value?.index ?: -1
+        // On a cache miss (e.g. recovery after process death), continue the
+        // sequence from the persisted LAST_INDEX instead of restarting from 0.
+        val index = startIndex ?: nextWallpaper.value?.index
+            ?: runningPreferencesRepository.runningPreferencesFlow.first().lastIndex
         val tmpRuleId = ruleId ?: this.currentRuleId.value
 
         if (tmpRuleId < 0) return null
@@ -242,10 +335,13 @@ class Workpaper @Inject constructor(
 
         val useLiveWallpaper =
             settingsPreferencesRepository.settingsPreferencesFlow.first().useLiveWallpaper
-        while (!useLiveWallpaper && wallpaper.type == WallpaperType.VIDEO) {
+        var attempts = 0
+        while (!useLiveWallpaper && wallpaper.type == WallpaperType.VIDEO && attempts < wallpapers.size) {
             nextIndex = nextIndex(nextIndex)
             wallpaper = wallpapers[nextIndex]
+            attempts++
         }
+        if (!useLiveWallpaper && wallpaper.type == WallpaperType.VIDEO) return null
 
         return NextWallpaper(
             index = nextIndex,
@@ -330,7 +426,7 @@ class Workpaper @Inject constructor(
         val ruleWithRelation = currentRuleWithRelation.first() ?: return result
 
         if (!ruleWithRelation.rule.noStyle) {
-            val style = defaultStyle ?: ruleWithRelation.style
+            val style = ruleWithRelation.style ?: defaultStyle
             style?.let {
                 if (style.blurRadius > 0) {
                     result = result.blur(style.blurRadius)
@@ -360,5 +456,10 @@ class Workpaper @Inject constructor(
         } else {
             return currentIndex + 1
         }
+    }
+
+    companion object {
+        const val WALLPAPER_CHANGE_WORK_NAME = "wallpaper_change"
+        const val FLOW_SETTLE_TIMEOUT_MS = 3_000L
     }
 }

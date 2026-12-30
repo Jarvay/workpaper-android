@@ -4,6 +4,7 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -78,6 +79,9 @@ class WallpaperWorker @AssistedInject constructor(
                 }
             } else {
                 workpaper.imageUri.value = wallpaper.contentUri
+                // Keep image/video URIs mutually exclusive so the engine always
+                // knows which one is current.
+                workpaper.videoUri.value = null
             }
         }
 
@@ -96,8 +100,10 @@ class WallpaperWorker @AssistedInject constructor(
             wallpaper.contentUri
         )
 
+        // Keep image/video URIs mutually exclusive so the engine always knows
+        // which one is current.
+        workpaper.imageUri.value = null
         workpaper.videoUri.value = wallpaper.contentUri
-        return
     }
 
     private fun sendNotification() {
@@ -106,19 +112,25 @@ class WallpaperWorker @AssistedInject constructor(
         context.sendBroadcast(intent)
     }
 
-    override suspend fun doWork(): Result {
-        val settings = settingPreferencesRepository.settingsPreferencesFlow.first()
-
-        val ruleWithRelation = workpaper.currentRuleWithRelation.first()
-        if (ruleWithRelation == null) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (!workpaper.isRunning()) return@withContext Result.success()
+        if (!workpaper.restoreCurrentRuleIfNeeded()) {
             LogUtils.w("Current rule is null")
-            return Result.failure()
+            return@withContext Result.success()
         }
 
+        val settings = settingPreferencesRepository.settingsPreferencesFlow.first()
+        val ruleWithRelation = workpaper.currentRuleWithRelation.first()
+            ?: return@withContext Result.success()
         val nextWallpaper = workpaper.getNextWallpaper()
         if (nextWallpaper == null) {
-            LogUtils.w("Next wallpaper is null")
-            return Result.failure()
+            // All-video album (non-live-wallpaper mode) or generation failed:
+            // reschedule the repeat alarm to keep the timing chain alive.
+            val rule = ruleWithRelation.rule
+            if (rule.changeByTiming) {
+                workpaper.scheduleRepeatAlarm(rule)
+            }
+            return@withContext Result.success()
         }
 
         val success: Boolean
@@ -142,28 +154,29 @@ class WallpaperWorker @AssistedInject constructor(
             }
         }
 
-        workpaper.apply {
-            withContext(Dispatchers.IO) {
-                generateNextWallpaper()?.let {
-                    setNextWallpaper(it)
-                }
-            }
-        }
-
+        val rule = ruleWithRelation.rule
         if (!success) {
-            return Result.failure()
+            if (rule.changeByTiming) {
+                workpaper.scheduleRepeatAlarm(rule)
+            }
+            return@withContext Result.success()
         }
 
-        runningPreferencesRepository.apply {
-            update(RunningPreferencesKeys.LAST_INDEX, nextWallpaper.index)
-            update(RunningPreferencesKeys.LAST_WALLPAPER, nextWallpaper.wallpaper.contentUri)
+        runningPreferencesRepository.update {
+            it[RunningPreferencesKeys.LAST_INDEX] = nextWallpaper.index
+            it[RunningPreferencesKeys.LAST_WALLPAPER] = nextWallpaper.wallpaper.contentUri
         }
 
-        if (!nextWallpaper.isManual && ruleWithRelation.rule.changeByTiming) {
+        workpaper.generateNextWallpaper()?.let {
+            workpaper.setNextWallpaper(it)
+        }
+
+        if (!nextWallpaper.isManual && rule.changeByTiming) {
             val calendar = Calendar.getInstance()
-            calendar.add(Calendar.MINUTE, ruleWithRelation.rule.interval)
+            calendar.add(Calendar.MINUTE, rule.interval)
             workpaper.nextWallpaperTime = calendar.timeInMillis
-        } else if (!ruleWithRelation.rule.changeByTiming) {
+            workpaper.scheduleRepeatAlarm(rule)
+        } else if (!rule.changeByTiming) {
             workpaper.nextWallpaperTime = 0
         }
 
@@ -171,6 +184,6 @@ class WallpaperWorker @AssistedInject constructor(
             sendNotification()
         }
 
-        return Result.success()
+        Result.success()
     }
 }

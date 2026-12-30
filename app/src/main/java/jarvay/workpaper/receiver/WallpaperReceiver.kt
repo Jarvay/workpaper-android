@@ -3,19 +3,12 @@ package jarvay.workpaper.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkRequest
 import com.blankj.utilcode.util.LogUtils
 import dagger.hilt.android.AndroidEntryPoint
-import jarvay.workpaper.R
 import jarvay.workpaper.Workpaper
 import jarvay.workpaper.others.LOG_TAG
-import jarvay.workpaper.others.showToast
-import jarvay.workpaper.worker.WallpaperWorker
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import jarvay.workpaper.others.launchWithPendingResult
+import kotlinx.coroutines.Dispatchers
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -26,32 +19,21 @@ class WallpaperReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         if (context == null || intent == null) return
 
-        MainScope().launch {
+        launchWithPendingResult(Dispatchers.IO) {
             val isChangeByManual = intent.getBooleanExtra(FLAG_CHANGE_BY_MANUAL, false)
             if (isChangeByManual) {
+                // After process death the in-memory rule is lost; restore it first,
+                // then use the cached or generated wallpaper.
+                workpaper.restoreCurrentRuleIfNeeded()
                 val next = workpaper.getNextWallpaper()
                 if (next == null) {
                     LogUtils.w(LOG_TAG, "Next wallpaper is null")
-                    return@launch
+                    return@launchWithPendingResult
                 }
                 workpaper.setNextWallpaper(next.copy(isManual = true))
             }
 
-            val workManager = WorkManager.getInstance(context)
-            if (workpaper.lastWallpaperWorkerId != null) {
-                val lastWorkInfo =
-                    workManager.getWorkInfoByIdFlow(workpaper.lastWallpaperWorkerId!!).first()
-                if (!lastWorkInfo.state.isFinished) {
-                    showToast(context, R.string.tips_wallpaper_changing)
-                    LogUtils.i(LOG_TAG, "Last work not finished, skip")
-                    return@launch
-                }
-            }
-
-            val wallpaperWorkRequest: WorkRequest = OneTimeWorkRequestBuilder<WallpaperWorker>()
-                .build()
-            workpaper.lastWallpaperWorkerId = wallpaperWorkRequest.id
-            WorkManager.getInstance(context).enqueue(wallpaperWorkRequest)
+            workpaper.enqueueWallpaperChange()
             LogUtils.i(LOG_TAG, "WallpaperWork enqueue")
         }
     }

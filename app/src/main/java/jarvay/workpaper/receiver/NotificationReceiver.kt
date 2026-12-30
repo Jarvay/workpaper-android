@@ -8,10 +8,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import jarvay.workpaper.Workpaper
 import jarvay.workpaper.data.preferences.SettingsPreferencesRepository
 import jarvay.workpaper.others.NotificationHelper
+import jarvay.workpaper.others.launchWithPendingResult
 import jarvay.workpaper.others.setBigPicture
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -28,7 +28,7 @@ class NotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         if (context == null || intent == null) return
 
-        MainScope().launch {
+        launchWithPendingResult(Dispatchers.IO) {
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -42,8 +42,8 @@ class NotificationReceiver : BroadcastReceiver() {
                 .setContentText(titleAndText.second)
 
             workpaper.getNextWallpaper()?.let {
-                val bitmapPair =
-                    notificationHelper.createPictures(it.wallpaper.contentUri) ?: return@launch
+                val bitmapPair = notificationHelper.createPictures(it.wallpaper.contentUri)
+                    ?: return@launchWithPendingResult
                 notificationBuilder.setBigPicture(
                     background = bitmapPair.first,
                     bitmap = bitmapPair.second,

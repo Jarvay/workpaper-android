@@ -7,10 +7,9 @@ import dagger.hilt.android.AndroidEntryPoint
 import jarvay.workpaper.Workpaper
 import jarvay.workpaper.data.preferences.RunningPreferencesRepository
 import jarvay.workpaper.data.preferences.SettingsPreferencesRepository
+import jarvay.workpaper.others.launchWithPendingResult
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -29,13 +28,12 @@ class GenWallpaperReceiver : BroadcastReceiver() {
 
         if (intent.action != ACTION_NEXT_WALLPAPER) return
 
-        MainScope().launch(Dispatchers.IO) {
-            val next = workpaper.generateNextWallpaper() ?: return@launch
-            workpaper.setNextWallpaper(
-                next.copy(
-                    isManual = true
-                )
-            )
+        launchWithPendingResult(Dispatchers.IO) {
+            // After process death the in-memory rule is lost; restore it first,
+            // then use the cached or generate the next wallpaper.
+            workpaper.restoreCurrentRuleIfNeeded()
+            val next = workpaper.generateNextWallpaper() ?: return@launchWithPendingResult
+            workpaper.setNextWallpaper(next.copy(isManual = true))
 
             val settings = settingsPreferencesRepository.settingsPreferencesFlow.first()
             if (settings.enableNotification) {

@@ -27,9 +27,9 @@ import jarvay.workpaper.others.STATE_IN_STATED
 import jarvay.workpaper.others.SUPPORTED_WALLPAPER_TYPES_PREFIX
 import jarvay.workpaper.others.wallpaperType
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -65,14 +65,14 @@ class AlbumDetailViewModel @AssistedInject constructor(
 
     fun deleteWallpapers(wallpaperIds: List<Long>) {
         if (albumWithWallpapers.value != null) {
-            MainScope().launch {
+            viewModelScope.launch {
                 wallpaperRepository.delete(wallpaperIds)
             }
         }
     }
 
     fun emptyAlbum() {
-        MainScope().launch {
+        viewModelScope.launch {
             wallpaperRepository.deleteByAlbumId(albumId = albumId)
         }
     }
@@ -83,13 +83,11 @@ class AlbumDetailViewModel @AssistedInject constructor(
 
     private fun setLoading(flag: Boolean) {
         loading.value = flag
-        val newSet = workpaper.loadingAlbumIdSet.value.toMutableSet()
-        if (flag) {
-            newSet.add(albumId)
-        } else {
-            newSet.remove(albumId)
+        workpaper.loadingAlbumIdSet.update { set ->
+            set.toMutableSet().apply {
+                if (flag) add(albumId) else remove(albumId)
+            }
         }
-        workpaper.loadingAlbumIdSet.value = newSet
     }
 
     fun addFromUris(context: Context, uris: List<Uri>) {
@@ -97,53 +95,63 @@ class AlbumDetailViewModel @AssistedInject constructor(
         val takeFlags: Int =
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
-        MainScope().launch(Dispatchers.IO) {
-            val chunks = uris.chunked(WALLPAPER_INSERT_CHUNK_SIZE)
-            chunks.forEach { chunk ->
-                val newWallpapers = mutableListOf<Wallpaper>()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val chunks = uris.chunked(WALLPAPER_INSERT_CHUNK_SIZE)
+                chunks.forEach { chunk ->
+                    val newWallpapers = mutableListOf<Wallpaper>()
 
-                chunk.forEach { uri ->
-                    context.contentResolver.takePersistableUriPermission(uri, takeFlags)
-                    val permissions = context.contentResolver.persistedUriPermissions
-                    if (permissions.any { it.uri == uri }) {
-                        val file = DocumentFile.fromSingleUri(context, uri)
-                        file?.let {
-                            val ratio = getImageRatio(context, uri)
-                            newWallpapers.add(
-                                Wallpaper(
-                                    contentUri = uri.toString(),
-                                    type = wallpaperType(it.type ?: ""),
-                                    albumId = albumId,
-                                    ratio = ratio
+                    chunk.forEach { uri ->
+                        try {
+                            context.contentResolver.takePersistableUriPermission(uri, takeFlags)
+                        } catch (_: SecurityException) {
+                            return@forEach
+                        }
+                        val permissions = context.contentResolver.persistedUriPermissions
+                        if (permissions.any { it.uri == uri }) {
+                            val file = DocumentFile.fromSingleUri(context, uri)
+                            file?.let {
+                                val ratio = getImageRatio(context, uri)
+                                newWallpapers.add(
+                                    Wallpaper(
+                                        contentUri = uri.toString(),
+                                        type = wallpaperType(it.type ?: ""),
+                                        albumId = albumId,
+                                        ratio = ratio
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
-                }
 
-                addWallpapers(newWallpapers)
+                    addWallpapers(newWallpapers)
+                }
+            } finally {
+                setLoading(false)
             }
-            setLoading(false)
         }
     }
 
     fun addWallpapersFromFolder(context: Context, file: DocumentFile) {
         setLoading(true)
-        MainScope().launch(Dispatchers.IO) {
-            val chunks = getWallpapersInDir(context, file).chunked(WALLPAPER_INSERT_CHUNK_SIZE)
-            chunks.forEach { chunk ->
-                val wallpapers = mutableListOf<Wallpaper>()
-                chunk.forEach { wallpaper ->
-                    wallpapers.add(
-                        wallpaper.copy(
-                            albumId = albumId,
-                            ratio = getImageRatio(context = context, wallpaper.contentUri.toUri())
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val chunks = getWallpapersInDir(context, file).chunked(WALLPAPER_INSERT_CHUNK_SIZE)
+                chunks.forEach { chunk ->
+                    val wallpapers = mutableListOf<Wallpaper>()
+                    chunk.forEach { wallpaper ->
+                        wallpapers.add(
+                            wallpaper.copy(
+                                albumId = albumId,
+                                ratio = getImageRatio(context = context, wallpaper.contentUri.toUri())
+                            )
                         )
-                    )
+                    }
+                    addWallpapers(wallpapers = wallpapers)
                 }
-                addWallpapers(wallpapers = wallpapers)
+            } finally {
+                setLoading(false)
             }
-            setLoading(false)
         }
     }
 
@@ -154,55 +162,58 @@ class AlbumDetailViewModel @AssistedInject constructor(
             val dirs = it.dirs ?: emptyList()
             if (dirs.isEmpty()) return
 
-            MainScope().launch(Dispatchers.IO) {
+            viewModelScope.launch(Dispatchers.IO) {
                 setLoading(true)
-                val oldWallpapers = albumWithWallpapers.value?.wallpapers ?: emptyList()
-                val newWallpapers = mutableListOf<Wallpaper>()
-                for (dir in dirs) {
-                    val documentFile = DocumentFile.fromTreeUri(context, dir.toUri()) ?: continue
-                    newWallpapers.addAll(
-                        getWallpapersInDir(
-                            context, documentFile, skipGettingRatio = true
-                        )
-                    )
-                }
-
-                if (oldWallpapers.isNotEmpty()) {
-                    val toDeleteIds = mutableListOf<Long>()
-                    oldWallpapers.forEach { old ->
-                        val shouldDelete =
-                            newWallpapers.none { new -> new.contentUri == old.contentUri }
-                        if (shouldDelete) {
-                            toDeleteIds.add(old.wallpaperId)
-                        }
-                    }
-                    deleteWallpapers(toDeleteIds)
-                }
-
-                val toAddList = mutableListOf<Wallpaper>()
-                newWallpapers.forEach { new ->
-                    val shouldAdd = oldWallpapers.none { old -> old.contentUri == new.contentUri }
-                    if (shouldAdd) {
-                        toAddList.add(new)
-                    }
-                }
-                val chunks = toAddList.chunked(WALLPAPER_INSERT_CHUNK_SIZE)
-                chunks.forEach { chunk ->
-                    val wallpapers = mutableListOf<Wallpaper>()
-                    chunk.forEach { wallpaper ->
-                        wallpapers.add(
-                            wallpaper.copy(
-                                albumId = albumId, ratio = getImageRatio(
-                                    context = context, wallpaper.contentUri.toUri()
-                                )
+                try {
+                    val oldWallpapers = albumWithWallpapers.value?.wallpapers ?: emptyList()
+                    val newWallpapers = mutableListOf<Wallpaper>()
+                    for (dir in dirs) {
+                        val documentFile = DocumentFile.fromTreeUri(context, dir.toUri())
+                            ?: continue
+                        newWallpapers.addAll(
+                            getWallpapersInDir(
+                                context, documentFile, skipGettingRatio = true
                             )
                         )
                     }
 
-                    addWallpapers(wallpapers)
-                }
+                    if (oldWallpapers.isNotEmpty()) {
+                        val toDeleteIds = mutableListOf<Long>()
+                        oldWallpapers.forEach { old ->
+                            val shouldDelete =
+                                newWallpapers.none { new -> new.contentUri == old.contentUri }
+                            if (shouldDelete) {
+                                toDeleteIds.add(old.wallpaperId)
+                            }
+                        }
+                        deleteWallpapers(toDeleteIds)
+                    }
 
-                setLoading(false)
+                    val toAddList = mutableListOf<Wallpaper>()
+                    newWallpapers.forEach { new ->
+                        val shouldAdd = oldWallpapers.none { old -> old.contentUri == new.contentUri }
+                        if (shouldAdd) {
+                            toAddList.add(new)
+                        }
+                    }
+                    val chunks = toAddList.chunked(WALLPAPER_INSERT_CHUNK_SIZE)
+                    chunks.forEach { chunk ->
+                        val wallpapers = mutableListOf<Wallpaper>()
+                        chunk.forEach { wallpaper ->
+                            wallpapers.add(
+                                wallpaper.copy(
+                                    albumId = albumId, ratio = getImageRatio(
+                                        context = context, wallpaper.contentUri.toUri()
+                                    )
+                                )
+                            )
+                        }
+
+                        addWallpapers(wallpapers)
+                    }
+                } finally {
+                    setLoading(false)
+                }
             }
         }
     }

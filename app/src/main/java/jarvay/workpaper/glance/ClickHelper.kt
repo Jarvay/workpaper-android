@@ -1,6 +1,9 @@
 package jarvay.workpaper.glance
 
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -10,6 +13,7 @@ class ClickHelper(
     private val onSingle: () -> Unit
 ) {
     private var lastTime: Long = 0
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun click() {
         if (System.currentTimeMillis() - lastTime <= interval) {
@@ -17,7 +21,7 @@ class ClickHelper(
             onDouble()
         } else {
             lastTime = System.currentTimeMillis()
-            MainScope().launch {
+            scope.launch {
                 delay(interval.toLong())
                 if (lastTime != 0L) {
                     onSingle()
@@ -25,5 +29,9 @@ class ClickHelper(
                 }
             }
         }
+    }
+
+    fun cancel() {
+        scope.cancel()
     }
 }

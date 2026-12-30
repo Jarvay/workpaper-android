@@ -17,7 +17,7 @@ interface StyleDao {
         SELECT * FROM styles WHERE id = :id
         """
     )
-    fun findFlowById(id: Long): Flow<Style>?
+    fun findFlowById(id: Long): Flow<Style?>
 
     @Query(
         """
@@ -35,6 +35,6 @@ interface StyleDao {
     @Delete
     suspend fun delete(item: Style)
 
-    @Query("SELECT EXISTS (SELECT * FROM albums WHERE name=:name )")
+    @Query("SELECT EXISTS (SELECT * FROM styles WHERE name=:name )")
     fun exists(name: String): Boolean
 }

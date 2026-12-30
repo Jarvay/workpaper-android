@@ -23,7 +23,6 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import com.blankj.utilcode.util.LogUtils
 import dagger.hilt.android.AndroidEntryPoint
@@ -39,8 +38,10 @@ import jarvay.workpaper.others.scaleFixedRatio
 import jarvay.workpaper.others.wechatIntent
 import jarvay.workpaper.receiver.WallpaperReceiver
 import jarvay.workpaper.wallpaper.WallpaperRenderer
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -89,14 +90,19 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
         private var currentBitmap: Bitmap? = null
         private var nextBitmap: Bitmap? = null
 
+        // Wallpaper URIs already applied to this engine, used to skip redundant
+        // re-application when the surface is (re)created.
+        private var appliedImageUri: String? = null
+        private var appliedVideoUri: String? = null
+
+        // Engine-owned scope: launches collectors immediately (the engine's
+        // LifecycleRegistry only ever receives CREATE/DESTROY, never STARTED) and
+        // is cancelled in onDestroy to avoid leaking the bare MainScope.
+        private val engineScope =
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
         init {
             setTouchEventsEnabled(true)
-
-            MainScope().launch {
-                workpaper.settingsPreferencesRepository.settingsPreferencesFlow.collect {
-                    settings = it
-                }
-            }
         }
 
         private val screenStateReceiver = object : BroadcastReceiver() {
@@ -169,8 +175,9 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                 setVolume(0f, 0f)
                 isLooping = true
             }
-            lifecycleScope.launch {
+            engineScope.launch {
                 workpaper.settingsPreferencesRepository.settingsPreferencesFlow.collect {
+                    settings = it
                     resetOnScreenOff = it.videoResetProgressOnScreenOff
                     doubleTapEvent = try {
                         GestureEvent.valueOf(it.doubleTapEvent)
@@ -195,7 +202,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                 ContextCompat.RECEIVER_EXPORTED
             )
 
-            MainScope().launch {
+            engineScope.launch {
                 workpaper.imageUri.distinctUntilChanged { old, new -> old == new }.collect {
                     if (it == null) return@collect
                     LogUtils.i(LOG_TAG, "On image uri", it)
@@ -205,7 +212,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                     }
                 }
             }
-            MainScope().launch {
+            engineScope.launch {
                 workpaper.videoUri.distinctUntilChanged { old, new -> old == new }.collect {
                     if (it == null) return@collect
                     LogUtils.i(LOG_TAG, "On video uri", it)
@@ -219,6 +226,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
 
         override fun onDestroy() {
             super.onDestroy()
+            engineScope.cancel()
             currentBitmap?.recycle()
             nextBitmap?.recycle()
             currentBitmap = null
@@ -276,6 +284,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
             initSurfaceView()
+            applyCurrentWallpaper()
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder?) {
@@ -318,12 +327,16 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
                 renderer?.imageRenderer?.setBitmap(newBitmap)
                 surfaceView?.requestRender()
                 prevImageUri = uri.toString()
+                appliedImageUri = uri.toString()
+                appliedVideoUri = null
                 return
             }
 
             val prevBitmap = currentBitmap ?: newBitmap
             nextBitmap = newBitmap
             prevImageUri = uri.toString()
+            appliedImageUri = uri.toString()
+            appliedVideoUri = null
 
             renderer?.imageRenderer?.setBitmap(prevBitmap)
             renderer?.imageRenderer?.setBitmap(nextBitmap!!, isNext = true)
@@ -331,7 +344,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             renderer?.imageRenderer?.startTransition()
             surfaceView?.requestRender()
 
-            lifecycleScope.launch {
+            engineScope.launch {
                 val transitionSteps = 20
                 for (i in 0..transitionSteps) {
                     val alpha = i.toFloat() / transitionSteps
@@ -384,7 +397,7 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             renderer = renderer ?: WallpaperRenderer(surfaceView!!)
 
             if (surfaceSize.width == 0) {
-                lifecycleScope.launch {
+                engineScope.launch {
                     renderer!!.surfaceSize.collect {
                         if (it.width > 0) {
                             surfaceSize = Size(it.width, it.height)
@@ -410,6 +423,24 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             surfaceView?.detach()
             surfaceView = null
             renderer = null
+            appliedImageUri = null
+            appliedVideoUri = null
+        }
+
+        // Re-apply the current wallpaper once the surface is ready. A freshly
+        // created engine (e.g. preview -> home) can miss the first StateFlow
+        // emission of imageUri/videoUri because it fires before the surface is
+        // valid; reading the current values here guarantees the wallpaper shows.
+        private fun applyCurrentWallpaper() {
+            val image = workpaper.imageUri.value
+            val video = workpaper.videoUri.value
+            if (image != null && image != appliedImageUri) {
+                engineScope.launch {
+                    withContext(Dispatchers.IO) { setImageBitmap(image.toUri()) }
+                }
+            } else if (video != null && video != appliedVideoUri) {
+                changeVideoSource(video.toUri())
+            }
         }
 
         private fun changeVideoSource(uri: Uri) {
@@ -456,6 +487,8 @@ class LiveWallpaperService : WallpaperService(), LifecycleOwner {
             }
 
             prevImageUri = null
+            appliedVideoUri = uri.toString()
+            appliedImageUri = null
         }
 
         private fun stopVideo() {
